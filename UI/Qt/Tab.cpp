@@ -242,6 +242,9 @@ void Tab::initialize(Optional<u64> hub_view_id)
         case 'u':
             Application::the().reopen_recently_closed_tab(m_window);
             break;
+        case 'b':
+            show_vim_quickmarks();
+            break;
         case 'o':
             focus_location_editor();
             break;
@@ -273,11 +276,12 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_view->on_vim_navigation_activity_changed = [this](bool active) {
         m_location_edit->set_vim_navigation_active(active);
     };
-    m_view->on_vim_quickmark_prompt = [this](bool visible) {
-        show_vim_quickmarks(visible);
-    };
-    m_view->on_vim_quickmark_selection = [this](char key) {
-        select_vim_quickmark(key);
+    m_location_edit->on_edit_quickmarks = [this] { edit_vim_quickmarks(); };
+    m_location_edit->on_open_quickmark = [this](String const& address) {
+        if (auto url = URL::Parser::basic_parse(address); url.has_value())
+            navigate(*url);
+        else
+            view().load_from_user_input(address);
     };
 
     m_view->installEventFilter(this);
@@ -1126,72 +1130,67 @@ static Optional<QString> read_quickmarks(QString const& path)
     return QString::fromUtf8(contents);
 }
 
-static Optional<QMap<QChar, QString>> parse_quickmarks(QString const& text, qsizetype& error_line)
+struct Quickmark {
+    QString name;
+    QString address;
+};
+
+static Optional<QMap<QString, Quickmark>> parse_quickmarks(QString const& text, qsizetype& error_line)
 {
-    QMap<QChar, QString> mappings;
+    QMap<QString, Quickmark> mappings;
     error_line = 0;
     for (auto const& source_line : text.split(u'\n')) {
         ++error_line;
         auto line = source_line.trimmed();
         if (line.isEmpty() || line.startsWith(u'#'))
             continue;
-        auto key = line.front().toLower();
-        if (key < u'a' || key > u'z' || line.size() < 3 || !line[1].isSpace() || mappings.contains(key))
+        qsizetype key_end = 0;
+        while (key_end < line.size() && !line[key_end].isSpace()) {
+            auto letter = line[key_end].toLower();
+            if (letter < u'a' || letter > u'z')
+                return {};
+            ++key_end;
+        }
+        auto key = line.left(key_end).toLower();
+        auto entry = line.mid(key_end).trimmed();
+        if (key.isEmpty() || entry.isEmpty() || mappings.contains(key))
             return {};
-        auto address = line.mid(2).trimmed();
-        auto url = URL::Parser::basic_parse(ak_string_from_qstring(address));
-        if (!url.has_value())
-            return {};
-        auto scheme = url->scheme();
-        if (scheme != "http"sv && scheme != "https"sv && scheme != "file"sv && scheme != "about"sv)
-            return {};
-        mappings.insert(key, address);
+
+        auto address = entry;
+        QString name;
+        if (!URL::Parser::basic_parse(ak_string_from_qstring(entry)).has_value()) {
+            qsizetype address_start = entry.size();
+            while (address_start > 0 && !entry[address_start - 1].isSpace())
+                --address_start;
+            address = entry.mid(address_start);
+            name = entry.left(address_start).trimmed();
+        }
+        mappings.insert(key, Quickmark { name, address });
     }
     return mappings;
 }
 
-void Tab::show_vim_quickmarks(bool show)
+void Tab::show_vim_quickmarks()
 {
-    if (!show) {
-        if (m_vim_quickmarks_label)
-            m_vim_quickmarks_label->hide();
-        return;
-    }
-
-    if (!m_vim_quickmarks_label) {
-        m_vim_quickmarks_label = new QLabel(m_view);
-        m_vim_quickmarks_label->setAttribute(Qt::WA_TransparentForMouseEvents);
-        m_view->add_floating_surface(*m_vim_quickmarks_label);
-        m_vim_quickmarks_label->setTextFormat(Qt::PlainText);
-        m_vim_quickmarks_label->setMargin(10);
-        m_vim_quickmarks_label->setAutoFillBackground(true);
-        m_vim_quickmarks_label->setBackgroundRole(QPalette::ToolTipBase);
-        m_vim_quickmarks_label->setForegroundRole(QPalette::ToolTipText);
-    }
-
-    auto const path = qstring_from_ak_string(Application::the().quickmarks_path().view());
-    auto contents = read_quickmarks(path);
+    Vector<WebView::AutocompleteSuggestion> rows;
+    auto contents = read_quickmarks(qstring_from_ak_string(Application::the().quickmarks_path().view()));
     qsizetype error_line = 0;
-    auto mappings = contents.has_value() ? parse_quickmarks(*contents, error_line) : Optional<QMap<QChar, QString>> {};
-    QStringList rows;
-    if (mappings.has_value()) {
-        auto max_width = max(100, m_location_edit->screen()->availableGeometry().width() / 2);
-        for (auto it = mappings->cbegin(); it != mappings->cend(); ++it)
-            rows.append(m_vim_quickmarks_label->fontMetrics().elidedText(QString(it.key()) + QStringLiteral("  ") + it.value(), Qt::ElideRight, max_width));
-        if (rows.isEmpty())
-            rows.append(tr("No quickmarks saved"));
-    } else {
-        rows.append(contents.has_value() ? tr("Invalid quickmark on line %1").arg(error_line) : tr("Could not read quickmarks"));
+    if (contents.has_value()) {
+        if (auto mappings = parse_quickmarks(*contents, error_line); mappings.has_value()) {
+            for (auto it = mappings->cbegin(); it != mappings->cend(); ++it) {
+                auto title = it.key() + QStringLiteral("  ") + (it->name.isEmpty() ? it->address : it->name);
+                WebView::AutocompleteSuggestion row;
+                row.source = WebView::AutocompleteSuggestionSource::Bookmark;
+                row.text = ak_string_from_qstring(it->address);
+                row.title = ak_string_from_qstring(title);
+                rows.append(AK::move(row));
+            }
+        }
     }
-    rows.append(tr("?  Edit quickmarks     Esc  Cancel"));
-    m_vim_quickmarks_label->setText(rows.join(u'\n'));
-    m_vim_quickmarks_label->adjustSize();
-    m_vim_quickmarks_label->move(12, 12);
-    m_vim_quickmarks_label->show();
-    m_vim_quickmarks_label->raise();
+    m_location_edit->show_quickmarks(AK::move(rows));
 }
 
-void Tab::select_vim_quickmark(char key)
+void Tab::edit_vim_quickmarks()
 {
     auto const path = qstring_from_ak_string(Application::the().quickmarks_path().view());
     auto contents = read_quickmarks(path);
@@ -1200,28 +1199,16 @@ void Tab::select_vim_quickmark(char key)
         return;
     }
 
-    if (key != '?') {
-        qsizetype error_line = 0;
-        if (auto mappings = parse_quickmarks(*contents, error_line); mappings.has_value()) {
-            auto it = mappings->constFind(QChar::fromLatin1(key).toLower());
-            if (it != mappings->cend()) {
-                if (auto url = URL::Parser::basic_parse(ak_string_from_qstring(it.value())); url.has_value())
-                    navigate(*url);
-            }
-        }
-        return;
-    }
-
     // The modal editor can run the event loop. Keep its parent window safe if a tab changes while it is open.
     QPointer<BrowserWindow> window(m_window);
     for (auto text = *contents; window;) {
         bool accepted = false;
-        text = QInputDialog::getMultiLineText(window, tr("Edit quickmarks"), tr("Enter one letter and an absolute URL per line.\nExample: a https://example.org/"), text, &accepted);
+        text = QInputDialog::getMultiLineText(window, tr("Edit quickmarks"), tr("Enter a shortcut, an optional name, and an address per line.\nExample: gm XKCD xkcd.com"), text, &accepted);
         if (!accepted || !window)
             return;
         qsizetype error_line = 0;
         if (!parse_quickmarks(text, error_line).has_value()) {
-            QMessageBox::warning(window, tr("Quickmarks"), tr("Check line %1. Use a unique letter and an HTTP, HTTPS, file, or about URL.").arg(error_line));
+            QMessageBox::warning(window, tr("Quickmarks"), tr("Check line %1. Use a unique shortcut made of letters and provide an address.").arg(error_line));
             continue;
         }
 

@@ -893,8 +893,6 @@ bool WebContentView::vim_editor_has_keys() const
 void WebContentView::update_vim_navigation_activity()
 {
     bool active = vim_page_routing_enabled() && (m_vim_hint_mode || (!vim_editor_has_keys() && !m_vim_insert_mode));
-    if (!active)
-        set_vim_quickmark_pending(false);
     if (active == m_vim_navigation_active)
         return;
     m_vim_navigation_active = active;
@@ -902,19 +900,9 @@ void WebContentView::update_vim_navigation_activity()
         on_vim_navigation_activity_changed(active);
 }
 
-void WebContentView::set_vim_quickmark_pending(bool pending)
-{
-    if (pending == m_vim_quickmark_pending)
-        return;
-    m_vim_quickmark_pending = pending;
-    if (on_vim_quickmark_prompt)
-        on_vim_quickmark_prompt(pending);
-}
-
 void WebContentView::reset_vim_prefix()
 {
     m_vim_prefix.invalidate();
-    set_vim_quickmark_pending(false);
 }
 
 bool WebContentView::handle_vim_key(QKeyEvent const& event)
@@ -956,24 +944,6 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
         return false;
     }
 
-    if (m_vim_quickmark_pending) {
-        if (event.isAutoRepeat())
-            return true;
-        auto text = event.text();
-        auto key = text.size() == 1 ? text.at(0).toLatin1() : 0;
-        auto other_shortcut = event.modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-        if (event.key() != Qt::Key_Shift) {
-            set_vim_quickmark_pending(false);
-            if (!other_shortcut && ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z') || key == '?')) {
-                QTimer::singleShot(0, this, [this, key] {
-                    if (vim_page_routing_enabled() && on_vim_quickmark_selection)
-                        on_vim_quickmark_selection(key);
-                });
-            }
-        }
-        return !other_shortcut;
-    }
-
     if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier) {
         bool handled = m_vim_insert_mode || (m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000);
         m_vim_insert_mode = false;
@@ -997,12 +967,6 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     if (key == 'g' && !has_g_prefix) {
         if (!event.isAutoRepeat())
             m_vim_prefix.start();
-        return true;
-    }
-
-    if ((key == 'B' || (event.key() == Qt::Key_B && modifiers == Qt::ShiftModifier)) && on_vim_quickmark_prompt) {
-        if (!event.isAutoRepeat())
-            set_vim_quickmark_pending(true);
         return true;
     }
 
@@ -1059,6 +1023,7 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     case 'K':
     case 'd':
     case 'u':
+    case 'b':
     case 'o':
     case 'O':
     case '/':

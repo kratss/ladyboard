@@ -480,6 +480,8 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
     };
 
     m_omnibox.on_popup_change = [this] {
+        if (m_quickmark_editing)
+            return;
         auto const& popup = m_omnibox.popup();
         if (!popup.is_visible) {
             m_autocomplete->close();
@@ -515,7 +517,10 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
     };
 
     connect(m_autocomplete, &Autocomplete::suggestion_clicked, this, [this](int suggestion_index) {
-        m_omnibox.suggestion_clicked(static_cast<size_t>(suggestion_index));
+        if (m_quickmark_editing)
+            commit_quickmark(static_cast<size_t>(suggestion_index));
+        else
+            m_omnibox.suggestion_clicked(static_cast<size_t>(suggestion_index));
     });
 
     connect(m_autocomplete, &Autocomplete::dismissed, this, [this] {
@@ -523,6 +528,10 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
     });
 
     connect(this, &QLineEdit::textEdited, this, [this] {
+        if (m_quickmark_editing) {
+            update_quickmark_suggestions();
+            return;
+        }
         if (m_url_is_hidden)
             m_has_user_edited_hidden_url = true;
 
@@ -730,6 +739,63 @@ void LocationEdit::set_url_is_hidden(bool url_is_hidden)
     if (m_url_is_hidden)
         set_text_and_restart_editing({});
     update_trailing_action_visibility();
+}
+
+void LocationEdit::show_quickmarks(Vector<WebView::AutocompleteSuggestion> rows)
+{
+    setFocus(Qt::ShortcutFocusReason);
+    m_omnibox.end_editing();
+    m_quickmark_editing = true;
+    m_quickmarks = AK::move(rows);
+    setText({});
+    update_quickmark_suggestions();
+}
+
+void LocationEdit::update_quickmark_suggestions()
+{
+    m_filtered_quickmarks.clear();
+    auto query = text().trimmed();
+    for (auto const& row : m_quickmarks) {
+        auto title = qstring_from_ak_string(*row.title);
+        auto shortcut = title.section(u' ', 0, 0);
+        if (shortcut.compare(query, Qt::CaseInsensitive) == 0)
+            m_filtered_quickmarks.prepend(row);
+        else if (title.contains(query, Qt::CaseInsensitive) || qstring_from_ak_string(row.text).contains(query, Qt::CaseInsensitive))
+            m_filtered_quickmarks.append(row);
+    }
+    WebView::AutocompleteSuggestion edit_row;
+    edit_row.source = WebView::AutocompleteSuggestionSource::Bookmark;
+    edit_row.title = ak_string_from_qstring(tr("Edit quickmarks…"));
+    m_filtered_quickmarks.append(AK::move(edit_row));
+    m_selected_quickmark = 0;
+    m_autocomplete->show_with_suggestions(m_filtered_quickmarks, 0);
+}
+
+void LocationEdit::end_quickmark_editing()
+{
+    if (!m_quickmark_editing)
+        return;
+    m_quickmark_editing = false;
+    m_quickmarks.clear();
+    m_filtered_quickmarks.clear();
+    m_autocomplete->close();
+    setText(m_url.has_value() ? display_url() : QString {});
+}
+
+void LocationEdit::commit_quickmark(size_t index)
+{
+    if (index >= m_filtered_quickmarks.size())
+        return;
+    auto address = m_filtered_quickmarks[index].text;
+    end_quickmark_editing();
+    clearFocus();
+    emit focus_return_requested();
+    if (address.is_empty()) {
+        if (on_edit_quickmarks)
+            on_edit_quickmarks();
+    } else if (on_open_quickmark) {
+        on_open_quickmark(address);
+    }
 }
 
 void LocationEdit::show_autocomplete()
@@ -943,6 +1009,7 @@ void LocationEdit::focusInEvent(QFocusEvent* event)
 void LocationEdit::focusOutEvent(QFocusEvent* event)
 {
     QLineEdit::focusOutEvent(event);
+    end_quickmark_editing();
 
     if (m_parked_editing_session.has_value())
         return;
@@ -1066,6 +1133,31 @@ void LocationEdit::native_text_editing_command_will_execute(Web::TextEditingComm
 
 void LocationEdit::keyPressEvent(QKeyEvent* event)
 {
+    if (m_quickmark_editing) {
+        switch (event->key()) {
+        case Qt::Key_Escape:
+            end_quickmark_editing();
+            clearFocus();
+            emit focus_return_requested();
+            return;
+        case Qt::Key_Down:
+            m_selected_quickmark = (m_selected_quickmark + 1) % m_filtered_quickmarks.size();
+            m_autocomplete->set_selected_suggestion(m_selected_quickmark);
+            return;
+        case Qt::Key_Up:
+            m_selected_quickmark = (m_selected_quickmark + m_filtered_quickmarks.size() - 1) % m_filtered_quickmarks.size();
+            m_autocomplete->set_selected_suggestion(m_selected_quickmark);
+            return;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            if (m_filtered_quickmarks.size() > 1 || text().isEmpty() || text() == QStringLiteral("?"))
+                commit_quickmark(m_selected_quickmark);
+            return;
+        default:
+            QLineEdit::keyPressEvent(event);
+            return;
+        }
+    }
     if (handle_native_text_editing_key(*event))
         return;
     if (event->key() == Qt::Key_Escape) {

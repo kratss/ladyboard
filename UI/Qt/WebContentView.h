@@ -171,8 +171,6 @@ public:
 
     Function<void(char)> on_vim_browser_command;
     Function<void(bool)> on_vim_navigation_activity_changed;
-    Function<void(bool)> on_vim_quickmark_prompt;
-    Function<void(char)> on_vim_quickmark_selection;
     void reset_vim_prefix();
     void set_vim_editing_popup(QWidget*);
     void cancel_vim_link_hints();
@@ -341,7 +339,6 @@ private:
     bool vim_page_routing_enabled() const;
     bool vim_editor_has_keys() const;
     void update_vim_navigation_activity();
-    void set_vim_quickmark_pending(bool);
     bool route_vim_key(QKeyEvent&);
     bool handle_vim_key(QKeyEvent const&);
     void schedule_vim_key_dispatch();
@@ -353,7 +350,6 @@ private:
     bool m_vim_leaving_editor { false };
     bool m_vim_insert_mode { false };
     bool m_vim_navigation_active { false };
-    bool m_vim_quickmark_pending { false };
     QPointer<QWidget> m_vim_editing_popup;
     bool m_vim_ime_composing { false };
     bool m_vim_drain_scheduled { false };

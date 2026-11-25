@@ -76,6 +76,9 @@ public:
     void set_suggestions_host(QWidget*);
     bool is_editing_location() const { return m_is_editing_location; }
     void show_autocomplete();
+    void show_quickmarks(Vector<WebView::AutocompleteSuggestion>);
+    Function<void()> on_edit_quickmarks;
+    Function<void(String const&)> on_open_quickmark;
     void park_editing_session();
     bool has_parked_editing_session() const { return m_parked_editing_session.has_value(); }
     // Shows the focus ring of a focused field at once, rather than fading it in, as the focus moves to it from another
@@ -179,6 +182,13 @@ private:
     };
     Optional<ParkedEditingSession> m_parked_editing_session;
     bool m_has_user_edited_hidden_url { false };
+    void update_quickmark_suggestions();
+    void commit_quickmark(size_t);
+    void end_quickmark_editing();
+    bool m_quickmark_editing { false };
+    Vector<WebView::AutocompleteSuggestion> m_quickmarks;
+    Vector<WebView::AutocompleteSuggestion> m_filtered_quickmarks;
+    size_t m_selected_quickmark { 0 };
     bool m_vim_navigation_active { false };
     bool m_is_updating_chrome_style { false };
     bool m_is_updating_field_hover { false };
