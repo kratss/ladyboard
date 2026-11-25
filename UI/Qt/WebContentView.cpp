@@ -909,15 +909,10 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
                 m_vim_hint_prefix = letter;
                 update_vim_link_hints('p', letter);
             } else {
-                char command = 's';
-                if (m_vim_hint_mode == 'F')
-                    command = 'b';
-                if (m_vim_hint_mode == 'i') {
-                    command = 'e';
-                    // Focus is asynchronous. Until WebContent reports it, forward immediate typing to the page.
-                    m_vim_field_focus_pending = true;
-                }
-                update_vim_link_hints(command, m_vim_hint_prefix, letter);
+                bool background = m_vim_hint_mode == 'F';
+                // A foreground hint may focus an editor. Forward typing until WebContent reports its new focus.
+                m_vim_field_focus_pending = !background;
+                update_vim_link_hints(background ? 'b' : 's', m_vim_hint_prefix, letter);
                 m_vim_hint_mode = 0;
                 m_vim_hint_prefix = 0;
             }
@@ -986,14 +981,6 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
         if (!event.isAutoRepeat()) {
             m_vim_hint_mode = key;
             update_vim_link_hints(key);
-        }
-        return true;
-    }
-
-    if (key == 'i' && has_g_prefix) {
-        if (!event.isAutoRepeat()) {
-            m_vim_hint_mode = 'i';
-            update_vim_link_hints('i');
         }
         return true;
     }

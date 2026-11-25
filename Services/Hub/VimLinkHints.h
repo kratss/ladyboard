@@ -11,7 +11,7 @@
 namespace Hub {
 
 inline constexpr auto show_vim_link_hints_script = R"js(
-((fields) => {
+((includeFields, browserPage) => {
     const stateKey = Symbol.for('ladybird.vimLinkHints');
     document[stateKey]?.cancel();
     if (!document.documentElement)
@@ -34,8 +34,25 @@ inline constexpr auto show_vim_link_hints_script = R"js(
         return element.isContentEditable && !element.parentElement?.isContentEditable;
     }
 
+    const controls = 'button, select, summary, label, input[type=checkbox], input[type=radio], input[type=button], input[type=submit], input[type=reset], [role=button], [role=tab], [role=switch]';
+    const linkProtocols = new Set(['http:', 'https:', 'file:']);
+    function isCandidate(element) {
+        if (includeFields && isEditable(element))
+            return true;
+        if (element.matches('a[href]'))
+            return linkProtocols.has(element.protocol) || (browserPage && element.protocol === 'about:');
+        if (!browserPage || !element.matches(controls) || element.matches(':disabled, [aria-disabled=true]'))
+            return false;
+        if (element.localName === 'label') {
+            const control = element.control;
+            return control?.matches('input[type=checkbox], input[type=radio]')
+                && !control.matches(':disabled, [aria-disabled=true]') && !visiblePosition(control);
+        }
+        return true;
+    }
+
     function visiblePosition(link) {
-        if (!link.isConnected || (fields ? !isEditable(link) : !['http:', 'https:', 'file:'].includes(link.protocol)))
+        if (!link.isConnected || !isCandidate(link))
             return null;
         if (getComputedStyle(link).visibility !== 'visible' || !link.checkVisibility({opacityProperty: true}))
             return null;
@@ -53,7 +70,11 @@ inline constexpr auto show_vim_link_hints_script = R"js(
         return null;
     }
 
-    const selector = fields ? 'input, textarea, [contenteditable]' : 'a[href]';
+    let selector = 'a[href]';
+    if (browserPage)
+        selector += ', ' + controls;
+    if (includeFields)
+        selector += ', input, textarea, [contenteditable]';
     for (const link of document.querySelectorAll(selector)) {
         const index = entries.size;
         if (index >= alphabet.length ** 2)
@@ -74,8 +95,8 @@ inline constexpr auto show_vim_link_hints_script = R"js(
 
     const status = document.createElement('span');
     status.style.cssText = 'position: absolute; right: 12px; bottom: 12px; padding: 5px 8px; background: #201a10; color: #fff; border-radius: 4px; font: 13px sans-serif;';
-    const prompt = fields ? 'Focus field' : 'Follow link';
-    const empty = fields ? 'No visible editable fields' : 'No visible links';
+    const prompt = includeFields || browserPage ? 'Select item' : 'Follow link';
+    const empty = includeFields || browserPage ? 'No visible items' : 'No visible links';
     const initialStatus = (entries.size ? prompt : empty) + ' · Esc to cancel';
     status.textContent = initialStatus;
     overlay.append(status);
@@ -98,11 +119,15 @@ inline constexpr auto show_vim_link_hints_script = R"js(
             cancel();
             if (!link || !visiblePosition(link))
                 return undefined;
-            if (fields) {
+            if ((includeFields && isEditable(link)) || link.localName === 'select') {
                 link.focus({preventScroll: true});
                 return undefined;
             }
-            return link.href;
+            if (link.matches('a[href]') && linkProtocols.has(link.protocol))
+                return link.href;
+            // Built-in buttons and toggles have no URL for the Hub to open.
+            link.click();
+            return undefined;
         },
     };
 
