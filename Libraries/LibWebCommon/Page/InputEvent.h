@@ -50,6 +50,7 @@ struct WEBCOMMON_API KeyEvent {
     u64 id { 0 };
     Vector<TextEditingCommand> editing_commands {};
     bool native_editing_binding_resolved { false };
+    bool vim_blur_editor_on_unhandled_escape { false };
 };
 
 inline bool is_keyboard_scroll_key(Web::UIEvents::KeyCode key, u32 modifiers)

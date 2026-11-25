@@ -163,7 +163,11 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     // Without that, the platform IME keeps the stale first-keystroke caret and surrounding text — and composition stops
     // after one character.
     on_input_method_state_change = [this] {
+        m_vim_field_focus_pending = false;
+        if (m_vim_leaving_editor && !input_method_state().is_enabled)
+            m_vim_insert_mode = false;
         updateMicroFocus();
+        update_vim_navigation_activity();
     };
 
     on_focus_changing_input_finished = [this] {
@@ -836,11 +840,114 @@ static bool is_browser_reserved_shortcut(QKeyEvent const& event)
     return false;
 }
 
+void WebContentView::cancel_vim_link_hints()
+{
+    if (!m_vim_hint_mode)
+        return;
+    m_vim_hint_mode = 0;
+    m_vim_hint_prefix = 0;
+    update_vim_link_hints('x');
+}
+
+bool WebContentView::vim_page_routing_enabled() const
+{
+    return Application::browser_options().vim_navigation && on_vim_browser_command
+        && hasFocus() && isActiveWindow() && !is_page_covered_by_overlay()
+        && !m_compositor_layer_picker.has_value() && !is_node_picker_active();
+}
+
+bool WebContentView::vim_editor_has_keys() const
+{
+    return input_method_state().is_enabled || m_vim_ime_composing || m_vim_field_focus_pending;
+}
+
+void WebContentView::update_vim_navigation_activity()
+{
+    bool active = vim_page_routing_enabled() && (m_vim_hint_mode || (!vim_editor_has_keys() && !m_vim_insert_mode));
+    if (!active)
+        set_vim_quickmark_pending(false);
+    if (active == m_vim_navigation_active)
+        return;
+    m_vim_navigation_active = active;
+    if (on_vim_navigation_activity_changed)
+        on_vim_navigation_activity_changed(active);
+}
+
+void WebContentView::set_vim_quickmark_pending(bool pending)
+{
+    if (pending == m_vim_quickmark_pending)
+        return;
+    m_vim_quickmark_pending = pending;
+    if (on_vim_quickmark_prompt)
+        on_vim_quickmark_prompt(pending);
+}
+
+void WebContentView::reset_vim_prefix()
+{
+    m_vim_prefix.invalidate();
+    set_vim_quickmark_pending(false);
+}
+
 bool WebContentView::handle_vim_key(QKeyEvent const& event)
 {
-    if (input_method_state().is_enabled || m_vim_ime_composing) {
+    if (m_vim_hint_mode) {
+        if (event.isAutoRepeat())
+            return true;
+        auto const modifiers = event.modifiers();
+        if (event.key() == Qt::Key_Escape && modifiers == Qt::NoModifier) {
+            cancel_vim_link_hints();
+            return true;
+        }
+        if (event.key() == Qt::Key_Backspace && modifiers == Qt::NoModifier) {
+            m_vim_hint_prefix = 0;
+            update_vim_link_hints('p');
+            return true;
+        }
+        if (modifiers == Qt::NoModifier && event.key() >= Qt::Key_A && event.key() <= Qt::Key_Z) {
+            auto letter = static_cast<char>('a' + event.key() - Qt::Key_A);
+            if (!m_vim_hint_prefix) {
+                m_vim_hint_prefix = letter;
+                update_vim_link_hints('p', letter);
+            } else {
+                char command = 's';
+                if (m_vim_hint_mode == 'F')
+                    command = 'b';
+                if (m_vim_hint_mode == 'i') {
+                    command = 'e';
+                    // Focus is asynchronous. Until WebContent reports it, forward immediate typing to the page.
+                    m_vim_field_focus_pending = true;
+                }
+                update_vim_link_hints(command, m_vim_hint_prefix, letter);
+                m_vim_hint_mode = 0;
+                m_vim_hint_prefix = 0;
+            }
+            return true;
+        }
+        cancel_vim_link_hints();
+        return false;
+    }
+
+    if (vim_editor_has_keys()) {
         reset_vim_prefix();
         return false;
+    }
+
+    if (m_vim_quickmark_pending) {
+        if (event.isAutoRepeat())
+            return true;
+        auto text = event.text();
+        auto key = text.size() == 1 ? text.at(0).toLatin1() : 0;
+        auto other_shortcut = event.modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+        if (event.key() != Qt::Key_Shift) {
+            set_vim_quickmark_pending(false);
+            if (!other_shortcut && ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z') || key == '?')) {
+                QTimer::singleShot(0, this, [this, key] {
+                    if (vim_page_routing_enabled() && on_vim_quickmark_selection)
+                        on_vim_quickmark_selection(key);
+                });
+            }
+        }
+        return !other_shortcut;
     }
 
     if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier) {
@@ -866,6 +973,28 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     if (key == 'g' && !has_g_prefix) {
         if (!event.isAutoRepeat())
             m_vim_prefix.start();
+        return true;
+    }
+
+    if ((key == 'B' || (event.key() == Qt::Key_B && modifiers == Qt::ShiftModifier)) && on_vim_quickmark_prompt) {
+        if (!event.isAutoRepeat())
+            set_vim_quickmark_pending(true);
+        return true;
+    }
+
+    if (key == 'f' || key == 'F') {
+        if (!event.isAutoRepeat()) {
+            m_vim_hint_mode = key;
+            update_vim_link_hints(key);
+        }
+        return true;
+    }
+
+    if (key == 'i' && has_g_prefix) {
+        if (!event.isAutoRepeat()) {
+            m_vim_hint_mode = 'i';
+            update_vim_link_hints('i');
+        }
         return true;
     }
 
@@ -934,7 +1063,7 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
 
 bool WebContentView::route_vim_key(QKeyEvent& event)
 {
-    if (!Application::browser_options().vim_navigation || !on_vim_browser_command || !hasFocus() || is_page_covered_by_overlay())
+    if (!vim_page_routing_enabled())
         return false;
 
     if (m_vim_replaying_key || (m_vim_deferred_keys.is_empty() && !has_pending_focus_changing_input())) {
@@ -946,7 +1075,9 @@ bool WebContentView::route_vim_key(QKeyEvent& event)
         }
         if (!event.isAutoRepeat())
             m_vim_consumed_presses.remove(event.key());
-        if (!handle_vim_key(event))
+        bool handled = handle_vim_key(event);
+        update_vim_navigation_activity();
+        if (!handled)
             return event.isAutoRepeat() && m_vim_consumed_presses.contains(event.key());
         m_vim_consumed_presses.set(event.key());
         return true;
@@ -1008,7 +1139,7 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
     }
 
     if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && is_loading()
-        && (!Application::browser_options().vim_navigation || (!input_method_state().is_enabled && !m_vim_ime_composing))) {
+        && (!Application::browser_options().vim_navigation || (!input_method_state().is_enabled && !m_vim_ime_composing && !m_vim_field_focus_pending))) {
         stop_loading();
         event->accept();
         return;
@@ -1044,6 +1175,7 @@ void WebContentView::inputMethodEvent(QInputMethodEvent* event)
         commit_text_from_input_method(utf16_string_from_qstring(event->commitString()), event->replacementStart(), event->replacementLength());
 
     m_vim_ime_composing = !event->preeditString().isEmpty();
+    update_vim_navigation_activity();
     set_marked_text_from_input_method(utf16_string_from_qstring(event->preeditString()));
     event->accept();
 }
@@ -1107,6 +1239,7 @@ void WebContentView::mouseMoveEvent(QMouseEvent* event)
 
 void WebContentView::mousePressEvent(QMouseEvent* event)
 {
+    cancel_vim_link_hints();
     if (m_compositor_layer_picker.has_value()) {
         if (event->button() == Qt::MouseButton::LeftButton) {
             auto position = node_picker_position_for(*event);
@@ -1165,6 +1298,7 @@ void WebContentView::mouseReleaseEvent(QMouseEvent* event)
 
 void WebContentView::wheelEvent(QWheelEvent* event)
 {
+    cancel_vim_link_hints();
     if (is_node_picker_active()) {
         event->accept();
         return;
@@ -1282,8 +1416,11 @@ void WebContentView::focusInEvent(QFocusEvent*)
 
 void WebContentView::focusOutEvent(QFocusEvent*)
 {
+    cancel_vim_link_hints();
     reset_vim_prefix();
     m_vim_ime_composing = false;
+    m_vim_field_focus_pending = false;
+    m_vim_leaving_editor = false;
     m_vim_deferred_keys.clear();
     update_page_focus();
 }
@@ -1294,6 +1431,7 @@ void WebContentView::update_page_focus()
     // individual events, evaluate the resulting focus state once they have all arrived.
     QTimer::singleShot(0, this, [this] {
         set_has_system_focus(hasFocus());
+        update_vim_navigation_activity();
     });
 }
 
@@ -1312,6 +1450,7 @@ Optional<WebContentView::Paintable> WebContentView::current_paintable() const
 
 void WebContentView::schedule_repaint()
 {
+    update_vim_navigation_activity();
 #if defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     release_retired_backing_stores_no_longer_painted();
@@ -2671,6 +2810,7 @@ void WebContentView::start_compositor_layer_picker(CompositorLayerPicker picker)
 {
     stop_compositor_layer_picker();
     m_compositor_layer_picker = AK::move(picker);
+    update_vim_navigation_activity();
     setCursor(Qt::CrossCursor);
     // The page takes the Escape key that cancels the picking.
     window()->activateWindow();
@@ -2683,6 +2823,7 @@ void WebContentView::stop_compositor_layer_picker()
         return;
     m_compositor_layer_picker.clear();
     unsetCursor();
+    update_vim_navigation_activity();
 }
 
 Web::DevicePixelPoint WebContentView::node_picker_position_for(QSinglePointEvent const& event) const
@@ -2963,6 +3104,12 @@ void WebContentView::enqueue_native_event(Web::KeyEvent::Type type, QKeyEvent co
     };
 
     auto web_event = to_web_event();
+    if (type == Web::KeyEvent::Type::KeyDown) {
+        m_vim_leaving_editor = Application::browser_options().vim_navigation && event.key() == Qt::Key_Escape
+            && event.modifiers() == Qt::NoModifier && !event.isAutoRepeat() && !m_vim_ime_composing
+            && (input_method_state().is_enabled || m_vim_field_focus_pending);
+        web_event.vim_blur_editor_on_unhandled_escape = m_vim_leaving_editor;
+    }
 #ifdef AK_OS_MACOS
     if (type == Web::KeyEvent::Type::KeyDown) {
         auto binding = m_native_text_editing_bindings.commands_for_key_event(event);

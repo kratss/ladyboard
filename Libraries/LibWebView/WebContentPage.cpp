@@ -1125,6 +1125,36 @@ void WebContentPage::did_click_link(Web::HTML::PreparedNavigationDescriptor navi
     }
 }
 
+void WebContentPage::select_vim_link_hint(String const& script, bool open_in_background)
+{
+    if (!displays_tab())
+        return;
+    auto request_id = m_next_vim_hint_request++;
+    m_pending_vim_hint_request = PendingVimHint { request_id, traversable().active_document().id(), open_in_background };
+    async_run_javascript(script, request_id);
+}
+
+void WebContentPage::did_select_vim_link_hint(u64 request_id, Optional<Web::HTML::PreparedNavigationDescriptor> navigation)
+{
+    // Only accept one reply to a keyboard selection, from the tab's original document.
+    if (!m_pending_vim_hint_request.has_value() || m_pending_vim_hint_request->request_id != request_id)
+        return;
+    auto request = m_pending_vim_hint_request.release_value();
+    if (!displays_tab() || traversable().active_document().id() != request.document_id || !navigation.has_value())
+        return;
+
+    auto const scheme = navigation->url.scheme();
+    if (scheme != "https"sv && scheme != "http"sv && scheme != "file"sv)
+        return;
+    auto verified_navigation = navigation_from_page(client(), navigation.release_value());
+    if (!verified_navigation.has_value())
+        return;
+    if (request.open_in_background)
+        view().open_navigation_in_new_tab(verified_navigation.release_value(), Web::HTML::ActivateTab::No);
+    else
+        view().load(verified_navigation.release_value());
+}
+
 void WebContentPage::did_middle_click_link(Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned)
 {
     auto verified_navigation = navigation_from_page(client(), move(navigation));

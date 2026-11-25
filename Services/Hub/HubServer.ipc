@@ -308,6 +308,7 @@ endpoint HubServer
     view_color_picker_update(u64 view_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
     view_date_picker_closed(u64 view_id, Optional<Utf16String> picked_value) =|
     view_select_dropdown_closed(u64 view_id, Optional<u32> selected_item_id) =|
+    view_vim_link_hints(u64 view_id, u8 command, u8 first, u8 second) =|
     view_scroll_for_vim_navigation(u64 view_id, u8 command) =|
     view_set_marked_text_from_input_method(u64 view_id, Utf16String text) =|
     view_commit_text_from_input_method(u64 view_id, Utf16String text, i32 replacement_start, i32 replacement_length) =|

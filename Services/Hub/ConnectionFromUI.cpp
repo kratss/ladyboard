@@ -9,6 +9,7 @@
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
 #include <Hub/Proxies.h>
+#include <Hub/VimLinkHints.h>
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibHTTP/HeaderList.h>
@@ -1458,6 +1459,40 @@ void ConnectionFromUI::view_select_dropdown_closed(u64 view_id, Optional<u32> se
     if (auto* view = find_view(view_id)) {
         view->select_dropdown_closed(selected_item_id);
         view->push_state_to_ui();
+    }
+}
+
+void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8 second)
+{
+    auto* view = find_view(view_id);
+    if (!view || !Application::browser_options().vim_navigation)
+        return;
+
+    auto is_label_letter = [](u8 letter) { return letter >= 'a' && letter <= 'z'; };
+    switch (command) {
+    case 'f':
+    case 'F':
+    case 'i':
+        view->run_javascript(MUST(String::formatted("{}({})", show_vim_link_hints_script, command == 'i' ? "true"sv : "false"sv)));
+        break;
+    case 'x':
+        view->run_javascript("document[Symbol.for('ladybird.vimLinkHints')]?.cancel()"_string);
+        break;
+    case 'p':
+        if (is_label_letter(first)) {
+            view->run_javascript(MUST(String::formatted("document[Symbol.for('ladybird.vimLinkHints')]?.filter('{}')", static_cast<char>(first))));
+        } else if (!first) {
+            view->run_javascript("document[Symbol.for('ladybird.vimLinkHints')]?.filter('')"_string);
+        }
+        break;
+    case 's':
+    case 'b':
+    case 'e':
+        if (!is_label_letter(first) || !is_label_letter(second))
+            return;
+        auto script = MUST(String::formatted("document[Symbol.for('ladybird.vimLinkHints')]?.select('{}{}')", static_cast<char>(first), static_cast<char>(second)));
+        view->page().select_vim_link_hint(script, command == 'b');
+        break;
     }
 }
 

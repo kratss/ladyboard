@@ -94,7 +94,7 @@ bool shows_opaque_pixels_only(QWidget const&);
 QString menu_zoom_row_style_sheet();
 QString toolbar_container_style_sheet(QPalette const&);
 QString menu_bar_style_sheet(QPalette const&);
-QString location_edit_style_sheet(QPalette const&);
+QString location_edit_style_sheet(QPalette const&, bool vim_navigation_active = false);
 QString bookmarks_bar_style_sheet(QPalette const&, int corner_radius);
 QString find_in_page_style_sheet(QPalette const&);
 // The color of the find bar's previous and next buttons, while there is no match to go to.

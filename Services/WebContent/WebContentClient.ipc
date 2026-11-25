@@ -130,6 +130,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_hover_link(Web::PageId page_id, URL::URL url) =|
     did_unhover_link(Web::PageId page_id) =|
     did_click_link(Web::PageId page_id, Web::HTML::PreparedNavigationDescriptor navigation, ByteString target, unsigned modifiers) =|
+    did_select_vim_link_hint(Web::PageId page_id, u64 request_id, Optional<Web::HTML::PreparedNavigationDescriptor> navigation) =|
     did_middle_click_link(Web::PageId page_id, Web::HTML::PreparedNavigationDescriptor navigation, ByteString target, unsigned modifiers) =|
     did_request_external_url(Web::PageId page_id, URL::URL url, URL::Origin initiator_origin, bool has_transient_activation) =|
     did_request_context_menu(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id) =|

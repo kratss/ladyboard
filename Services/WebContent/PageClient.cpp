@@ -44,6 +44,7 @@
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Geolocation/GeolocationCoordinates.h>
+#include <LibWeb/HTML/PreparedNavigationDescriptor.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -2737,7 +2738,7 @@ Optional<Web::HTML::ConsoleInputCompletion> PageClient::complete_js_console_inpu
     return console_client->complete_input(input);
 }
 
-void PageClient::run_javascript(StringView js_source)
+void PageClient::run_javascript(StringView js_source, Optional<u64> vim_hint_request)
 {
     auto active_document = page().local_traversable()->active_document();
 
@@ -2761,8 +2762,19 @@ void PageClient::run_javascript(StringView js_source)
     // Let evaluationStatus be the result of running the classic script script.
     auto evaluation_status = script->run();
 
-    if (evaluation_status.is_error())
+    if (vim_hint_request.has_value()) {
+        Optional<Web::HTML::PreparedNavigationDescriptor> navigation;
+        if (!evaluation_status.is_error() && evaluation_status.value().is_string()) {
+            auto href = evaluation_status.value().as_string().utf16_string_view();
+            if (auto url = active_document->encoding_parse_url(href); url.has_value())
+                navigation = Web::HTML::prepare_navigation_from_document(*active_document, url.release_value(), Web::ReferrerPolicy::ReferrerPolicy::NoReferrer);
+        }
+        // A field selection focuses an editor without producing a navigation.
+        client().update_input_method_state(m_id);
+        client().async_did_select_vim_link_hint(m_id, *vim_hint_request, move(navigation));
+    } else if (evaluation_status.is_error()) {
         dbgln("Exception :(");
+    }
 }
 
 void PageClient::did_output_js_console_message(WebView::ConsoleOutput console_output)

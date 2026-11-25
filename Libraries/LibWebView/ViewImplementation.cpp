@@ -3215,7 +3215,7 @@ void ViewImplementation::debug_request(ByteString const& request, ByteString con
 
 void ViewImplementation::run_javascript(String const& js_source)
 {
-    page().async_run_javascript(js_source);
+    page().async_run_javascript(js_source, {});
 }
 
 void ViewImplementation::js_console_input(String const& js_source)

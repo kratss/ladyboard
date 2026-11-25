@@ -170,7 +170,11 @@ public:
     virtual void focusOutEvent(QFocusEvent*) override;
 
     Function<void(char)> on_vim_browser_command;
-    void reset_vim_prefix() { m_vim_prefix.invalidate(); }
+    Function<void(bool)> on_vim_navigation_activity_changed;
+    Function<void(bool)> on_vim_quickmark_prompt;
+    Function<void(char)> on_vim_quickmark_selection;
+    void reset_vim_prefix();
+    void cancel_vim_link_hints();
 
     void update_page_focus();
     virtual bool event(QEvent*) override;
@@ -332,12 +336,22 @@ private:
     bool m_follows_mouse_while_inactive { false };
 
     Optional<ByteString> m_tooltip_text;
+    bool vim_page_routing_enabled() const;
+    bool vim_editor_has_keys() const;
+    void update_vim_navigation_activity();
+    void set_vim_quickmark_pending(bool);
     bool route_vim_key(QKeyEvent&);
     bool handle_vim_key(QKeyEvent const&);
     void schedule_vim_key_dispatch();
     void drain_vim_keys();
 
+    char m_vim_hint_mode { 0 };
+    char m_vim_hint_prefix { 0 };
+    bool m_vim_field_focus_pending { false };
+    bool m_vim_leaving_editor { false };
     bool m_vim_insert_mode { false };
+    bool m_vim_navigation_active { false };
+    bool m_vim_quickmark_pending { false };
     bool m_vim_ime_composing { false };
     bool m_vim_drain_scheduled { false };
     bool m_vim_replaying_key { false };

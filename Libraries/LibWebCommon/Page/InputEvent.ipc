@@ -55,6 +55,7 @@ struct Web::KeyEvent {
     u64 id;
     Vector<Web::TextEditingCommand> editing_commands;
     bool native_editing_binding_resolved;
+    bool vim_blur_editor_on_unhandled_escape;
 }
 
 [ExistingCpp]

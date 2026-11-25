@@ -43,6 +43,8 @@ class QMessageBox;
 class QTimer;
 class QVariantAnimation;
 
+class QLabel;
+
 namespace Ladybird {
 
 class BookmarkPopover;
@@ -243,6 +245,9 @@ private:
     Optional<QString> m_fixed_title;
     Optional<u64> m_report_review_navigation_listener;
     bool m_has_loaded_report_review_page { false };
+    void show_vim_quickmarks(bool);
+    void select_vim_quickmark(char);
+    QLabel* m_vim_quickmarks_label { nullptr };
     HyperlinkLabel* m_hover_label { nullptr };
     // The address of the hovered link, which shows over the bottom corner of the page that the pointer is not over.
     QString m_hover_text;

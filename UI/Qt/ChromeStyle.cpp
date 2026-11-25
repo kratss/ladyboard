@@ -497,7 +497,7 @@ QMenuBar#LadybirdMenuBar QToolButton#LadybirdCloseWindowButton[pressedOutside="t
         background, background_bottom, hover, pressed, control_border, text, disabled_text, close_hover, close_text);
 }
 
-QString location_edit_style_sheet(QPalette const& palette)
+QString location_edit_style_sheet(QPalette const& palette, bool vim_navigation_active)
 {
     auto const& chrome = Theme::chrome(palette);
     auto const& panel = Theme::panel();
@@ -509,6 +509,11 @@ QString location_edit_style_sheet(QPalette const& palette)
         auto hover_field = chrome.field;
         hover_field.setAlphaF(hover_field.alphaF() + 0.03f);
         hover_color = over(hover_field, chrome.toolbar);
+    }
+    if (vim_navigation_active) {
+        auto blue = QColor(65, 135, 245);
+        surface_color = mix(surface_color, blue, 0.24);
+        hover_color = mix(hover_color, blue, 0.24);
     }
     auto focus_color = chrome.field_focused;
     // The not secure pill deepens a little on hover and press, toward its ink.

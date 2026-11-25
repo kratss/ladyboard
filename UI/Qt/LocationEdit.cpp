@@ -1243,6 +1243,14 @@ int LocationEdit::trailing_text_margin() const
     return margin;
 }
 
+void LocationEdit::set_vim_navigation_active(bool active)
+{
+    if (m_vim_navigation_active == active)
+        return;
+    m_vim_navigation_active = active;
+    update_chrome_style();
+}
+
 void LocationEdit::update_chrome_style()
 {
     if (m_is_updating_chrome_style)
@@ -1250,7 +1258,7 @@ void LocationEdit::update_chrome_style()
 
     m_is_updating_chrome_style = true;
     // Match the popup's palette without feeding our styled background into the next style update.
-    auto style_sheet = ChromeStyle::location_edit_style_sheet(Theme::chrome_palette(*this));
+    auto style_sheet = ChromeStyle::location_edit_style_sheet(Theme::chrome_palette(*this), m_vim_navigation_active);
     if (styleSheet() != style_sheet)
         setStyleSheet(style_sheet);
     m_is_updating_chrome_style = false;
