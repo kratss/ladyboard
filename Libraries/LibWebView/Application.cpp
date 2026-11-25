@@ -334,6 +334,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     StringView stats_log_directory;
     Optional<StringView> profile_name;
     Optional<StringView> profile_path;
+    bool vim_navigation = false;
     bool temporary_profile = false;
     bool allow_popups = false;
     bool disable_scripting = false;
@@ -441,6 +442,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 #if !defined(AK_OS_ANDROID)
     args_parser.add_option(stats_log_directory, "Directory for process statistics (JSON lines)", "stats-log-dir", 0, "path");
     args_parser.add_option(profile_name, "Select or create a named profile", "profile", 0, "name");
+    args_parser.add_option(vim_navigation, "Enable Vim-style navigation in the page view", "vim-navigation", 0);
     args_parser.add_option(profile_path, "Use a self-contained profile at an absolute path", "profile-path", 0, "path");
     args_parser.add_option(temporary_profile, "Use a temporary profile that is removed on clean shutdown", "temporary-profile");
 #endif
@@ -581,6 +583,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     m_explicit_content_blocker_list_paths = move(content_blocker_list_paths);
 
     m_browser_options = {
+        .vim_navigation = vim_navigation,
         .urls = {},
         .raw_urls = move(raw_urls),
         .headless_mode = headless_mode,

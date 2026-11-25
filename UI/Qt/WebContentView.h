@@ -10,6 +10,7 @@
 #include <AK/Array.h>
 #include <AK/ByteString.h>
 #include <AK/Function.h>
+#include <AK/HashTable.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
@@ -33,7 +34,9 @@
 #include <UI/Qt/ScreenshotSelectionOverlay.h>
 
 #include <LibWebCommon/Page/QueuedInputEvent.h>
+#include <QElapsedTimer>
 #include <QImage>
+#include <QKeyEvent>
 #include <QPixmap>
 #include <QPointer>
 #include <QTimer>
@@ -165,6 +168,10 @@ public:
     virtual void hideEvent(QHideEvent*) override;
     virtual void focusInEvent(QFocusEvent*) override;
     virtual void focusOutEvent(QFocusEvent*) override;
+
+    Function<void(char)> on_vim_browser_command;
+    void reset_vim_prefix() { m_vim_prefix.invalidate(); }
+
     void update_page_focus();
     virtual bool event(QEvent*) override;
 
@@ -325,6 +332,18 @@ private:
     bool m_follows_mouse_while_inactive { false };
 
     Optional<ByteString> m_tooltip_text;
+    bool route_vim_key(QKeyEvent&);
+    bool handle_vim_key(QKeyEvent const&);
+    void drain_vim_keys();
+
+    bool m_vim_insert_mode { false };
+    bool m_vim_ime_composing { false };
+    bool m_vim_drain_scheduled { false };
+    bool m_vim_replaying_key { false };
+    QElapsedTimer m_vim_prefix;
+    Vector<OwnPtr<QKeyEvent>> m_vim_deferred_keys;
+    HashTable<int> m_vim_consumed_presses;
+
     QTimer m_tooltip_hover_timer;
 
     Gfx::IntSize m_viewport_size;

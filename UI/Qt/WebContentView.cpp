@@ -832,6 +832,153 @@ static bool is_browser_reserved_shortcut(QKeyEvent const& event)
     return false;
 }
 
+bool WebContentView::handle_vim_key(QKeyEvent const& event)
+{
+    if (input_method_state().is_enabled || m_vim_ime_composing) {
+        reset_vim_prefix();
+        return false;
+    }
+
+    if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier) {
+        bool handled = m_vim_insert_mode || (m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000);
+        m_vim_insert_mode = false;
+        reset_vim_prefix();
+        return handled;
+    }
+
+    if (m_vim_insert_mode)
+        return false;
+
+    auto modifiers = event.modifiers();
+    char key = 0;
+    if (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier) {
+        if (event.text().size() == 1)
+            key = event.text().at(0).toLatin1();
+    }
+
+    bool has_g_prefix = m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000;
+    reset_vim_prefix();
+
+    if (key == 'g' && !has_g_prefix) {
+        if (!event.isAutoRepeat())
+            m_vim_prefix.start();
+        return true;
+    }
+
+    if (key == 'i') {
+        if (!event.isAutoRepeat())
+            m_vim_insert_mode = true;
+        return true;
+    }
+
+    if (modifiers == Qt::ControlModifier) {
+        if (event.key() == Qt::Key_D) {
+            run_javascript("void window.scrollBy(0, window.innerHeight / 2)"_string);
+            return true;
+        }
+        if (event.key() == Qt::Key_U) {
+            run_javascript("void window.scrollBy(0, -window.innerHeight / 2)"_string);
+            return true;
+        }
+    }
+
+    switch (key) {
+    case 'h':
+        run_javascript("void window.scrollBy(-40, 0)"_string);
+        return true;
+    case 'j':
+        run_javascript("void window.scrollBy(0, 40)"_string);
+        return true;
+    case 'k':
+        run_javascript("void window.scrollBy(0, -40)"_string);
+        return true;
+    case 'l':
+        run_javascript("void window.scrollBy(40, 0)"_string);
+        return true;
+    case 'g':
+        if (!event.isAutoRepeat())
+            run_javascript("void window.scrollTo(window.scrollX, 0)"_string);
+        return true;
+    case 'G':
+        if (!event.isAutoRepeat())
+            run_javascript("void window.scrollTo(window.scrollX, document.scrollingElement.scrollHeight)"_string);
+        return true;
+    case 'H':
+    case 'L':
+    case 'r':
+    case 'J':
+    case 'K':
+    case 'd':
+    case 'u':
+    case 'o':
+    case 'O':
+    case '/':
+    case 'n':
+    case 'N':
+        if (!event.isAutoRepeat()) {
+            // A command may switch focus or close this view. Record key ownership first.
+            QTimer::singleShot(0, this, [this, key] {
+                if (hasFocus() && on_vim_browser_command)
+                    on_vim_browser_command(key);
+            });
+        }
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool WebContentView::route_vim_key(QKeyEvent& event)
+{
+    if (!WebView::Application::browser_options().vim_navigation || !on_vim_browser_command || !hasFocus() || is_page_covered_by_overlay())
+        return false;
+
+    if (m_vim_replaying_key || (m_vim_deferred_keys.is_empty() && !has_pending_focus_changing_input())) {
+        if (event.type() == QEvent::KeyRelease) {
+            bool handled = m_vim_consumed_presses.contains(event.key());
+            if (!event.isAutoRepeat())
+                m_vim_consumed_presses.remove(event.key());
+            return handled;
+        }
+        if (!event.isAutoRepeat())
+            m_vim_consumed_presses.remove(event.key());
+        if (!handle_vim_key(event))
+            return event.isAutoRepeat() && m_vim_consumed_presses.contains(event.key());
+        m_vim_consumed_presses.set(event.key());
+        return true;
+    }
+
+    m_vim_deferred_keys.append(adopt_own(*event.clone()));
+    if (!m_vim_drain_scheduled)
+        drain_vim_keys();
+    return true;
+}
+
+void WebContentView::drain_vim_keys()
+{
+    m_vim_drain_scheduled = false;
+    if (m_vim_deferred_keys.is_empty())
+        return;
+    if (has_pending_focus_changing_input()) {
+        m_vim_drain_scheduled = true;
+        QTimer::singleShot(8, this, &WebContentView::drain_vim_keys);
+        return;
+    }
+
+    auto event = m_vim_deferred_keys.take_first();
+    m_vim_replaying_key = true;
+    if (event->type() == QEvent::KeyPress)
+        keyPressEvent(event.ptr());
+    else
+        keyReleaseEvent(event.ptr());
+    m_vim_replaying_key = false;
+
+    if (!m_vim_deferred_keys.is_empty()) {
+        m_vim_drain_scheduled = true;
+        QTimer::singleShot(0, this, &WebContentView::drain_vim_keys);
+    }
+}
+
 void WebContentView::keyPressEvent(QKeyEvent* event)
 {
     if (m_compositor_layer_picker.has_value()) {
@@ -851,7 +998,13 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && is_loading()) {
+    if (route_vim_key(*event)) {
+        event->accept();
+        return;
+    }
+
+    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && is_loading()
+        && (!WebView::Application::browser_options().vim_navigation || (!input_method_state().is_enabled && !m_vim_ime_composing))) {
         stop_loading();
         event->accept();
         return;
@@ -869,6 +1022,10 @@ void WebContentView::keyReleaseEvent(QKeyEvent* event)
         return;
     }
 
+    if (route_vim_key(*event)) {
+        event->accept();
+        return;
+    }
     enqueue_native_event(Web::KeyEvent::Type::KeyUp, *event);
 }
 
@@ -882,6 +1039,7 @@ void WebContentView::inputMethodEvent(QInputMethodEvent* event)
     if (!event->commitString().isEmpty() || event->replacementLength() != 0)
         commit_text_from_input_method(utf16_string_from_qstring(event->commitString()), event->replacementStart(), event->replacementLength());
 
+    m_vim_ime_composing = !event->preeditString().isEmpty();
     set_marked_text_from_input_method(utf16_string_from_qstring(event->preeditString()));
     event->accept();
 }
@@ -1120,6 +1278,9 @@ void WebContentView::focusInEvent(QFocusEvent*)
 
 void WebContentView::focusOutEvent(QFocusEvent*)
 {
+    reset_vim_prefix();
+    m_vim_ime_composing = false;
+    m_vim_deferred_keys.clear();
     update_page_focus();
 }
 

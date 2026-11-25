@@ -213,6 +213,46 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     m_view = new WebContentView(this, hub_view_id, AK::move(view_initial_state));
+    m_view->on_vim_browser_command = [this](char key) {
+        switch (key) {
+        case 'H':
+            view().traverse_the_history_by_delta(-1);
+            break;
+        case 'L':
+            view().traverse_the_history_by_delta(1);
+            break;
+        case 'r':
+            view().reload();
+            break;
+        case 'J':
+            m_window->open_next_tab();
+            break;
+        case 'K':
+            m_window->open_previous_tab();
+            break;
+        case 'd':
+            m_window->request_to_close_tab(tab_index());
+            break;
+        case 'u':
+            Application::the().reopen_recently_closed_tab(m_window);
+            break;
+        case 'o':
+            focus_location_editor();
+            break;
+        case 'O':
+            m_window->open_new_tab();
+            break;
+        case '/':
+            show_find_in_page();
+            break;
+        case 'n':
+            find_next();
+            break;
+        case 'N':
+            find_previous();
+            break;
+        }
+    };
     // The window reports its geometry to its tabs as it is moved and resized, so a tab opened later has to be told
     // where the window stands now.
     m_view->set_window_position({ m_window->x(), m_window->y() });
@@ -349,6 +389,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         set_loading(is_loading);
     };
     view().on_load_start = [this] {
+        view().reset_vim_prefix();
         m_window->on_tab_load_start(*this);
     };
     view().on_load_from_user_input = [this] {
@@ -374,6 +415,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     view().on_url_change = [this](auto const& url) {
+        view().reset_vim_prefix();
         m_location_edit->set_url(url);
     };
 
