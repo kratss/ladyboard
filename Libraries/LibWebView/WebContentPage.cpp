@@ -1125,12 +1125,12 @@ void WebContentPage::did_click_link(Web::HTML::PreparedNavigationDescriptor navi
     }
 }
 
-void WebContentPage::select_vim_link_hint(String const& script, bool open_in_background)
+void WebContentPage::select_vim_link_hint(String const& script, VimHintAction action)
 {
     if (!displays_tab())
         return;
     auto request_id = m_next_vim_hint_request++;
-    m_pending_vim_hint_request = PendingVimHint { request_id, traversable().active_document().id(), open_in_background };
+    m_pending_vim_hint_request = PendingVimHint { request_id, traversable().active_document().id(), action };
     async_run_javascript(script, request_id);
 }
 
@@ -1149,10 +1149,20 @@ void WebContentPage::did_select_vim_link_hint(u64 request_id, Optional<Web::HTML
     auto verified_navigation = navigation_from_page(client(), navigation.release_value());
     if (!verified_navigation.has_value())
         return;
-    if (request.open_in_background)
-        view().open_navigation_in_new_tab(verified_navigation.release_value(), Web::HTML::ActivateTab::No);
-    else
+    switch (request.action) {
+    case VimHintAction::CurrentTab:
         view().load(verified_navigation.release_value());
+        break;
+    case VimHintAction::NewTab:
+        view().open_navigation_in_new_tab(verified_navigation.release_value(), Web::HTML::ActivateTab::Yes);
+        break;
+    case VimHintAction::NewWindow:
+        view().open_navigation_in_new_window(verified_navigation.release_value(), view().is_private());
+        break;
+    case VimHintAction::CopyURL:
+        Application::the().insert_clipboard_entry({ "text/plain"_string, verified_navigation->url.serialize().to_byte_string() });
+        break;
+    }
 }
 
 void WebContentPage::did_middle_click_link(Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned)

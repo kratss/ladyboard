@@ -1471,10 +1471,12 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
     auto is_label_letter = [](u8 letter) { return letter >= 'a' && letter <= 'z'; };
     switch (command) {
     case 'f':
-    case 'F': {
-        bool browser_page = view->url().scheme() == "about"sv;
-        view->run_javascript(MUST(String::formatted("{}({}, {})", show_vim_link_hints_script,
-            command == 'f' ? "true"sv : "false"sv, browser_page ? "true"sv : "false"sv)));
+    case 'w':
+    case 't':
+    case 'y': {
+        bool browser_page = command == 'f' && view->url().scheme() == "about"sv;
+        view->run_javascript(MUST(String::formatted("{}('{}', {})", show_vim_link_hints_script,
+            static_cast<char>(command), browser_page ? "true"sv : "false"sv)));
         break;
     }
     case 'x':
@@ -1488,12 +1490,23 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
         }
         break;
     case 's':
-    case 'b':
+    case 'T':
+    case 'W':
+    case 'Y': {
         if (!is_label_letter(first) || !is_label_letter(second))
             return;
         auto script = MUST(String::formatted("document[Symbol.for('ladybird.vimLinkHints')]?.select('{}{}')", static_cast<char>(first), static_cast<char>(second)));
-        view->page().select_vim_link_hint(script, command == 'b');
+        using Action = WebView::WebContentPage::VimHintAction;
+        auto action = Action::CurrentTab;
+        if (command == 'T')
+            action = Action::NewTab;
+        else if (command == 'W')
+            action = Action::NewWindow;
+        else if (command == 'Y')
+            action = Action::CopyURL;
+        view->page().select_vim_link_hint(script, action);
         break;
+    }
     }
 }
 

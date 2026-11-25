@@ -11,7 +11,8 @@
 namespace Hub {
 
 inline constexpr auto show_vim_link_hints_script = R"js(
-((includeFields, browserPage) => {
+((action, browserPage) => {
+    const includeFields = action === 'f';
     const stateKey = Symbol.for('ladybird.vimLinkHints');
     document[stateKey]?.cancel();
     if (!document.documentElement)
@@ -96,7 +97,12 @@ inline constexpr auto show_vim_link_hints_script = R"js(
 
     const status = document.createElement('span');
     status.style.cssText = 'position: absolute; right: 12px; bottom: 12px; padding: 5px 8px; background: #201a10; color: #fff; border-radius: 4px; font: 13px sans-serif;';
-    const prompt = includeFields || browserPage ? 'Select item' : 'Follow link';
+    const prompt = {
+        f: 'Select item',
+        w: 'Open link in new window',
+        t: 'Open link in new tab',
+        y: 'Copy link URL',
+    }[action];
     const empty = includeFields || browserPage ? 'No visible items' : 'No visible links';
     const initialStatus = (entries.size ? prompt : empty) + ' · Esc to cancel';
     status.textContent = initialStatus;
@@ -126,7 +132,7 @@ inline constexpr auto show_vim_link_hints_script = R"js(
             }
             if (link.matches('a[href]') && linkProtocols.has(link.protocol))
                 return link.href;
-            // Built-in buttons and toggles have no URL for the Hub to open.
+            // Controls activate in the current page without a Hub navigation.
             link.click();
             return undefined;
         },

@@ -902,6 +902,7 @@ void WebContentView::update_vim_navigation_activity()
 
 void WebContentView::reset_vim_prefix()
 {
+    m_vim_prefix_key = 0;
     m_vim_prefix.invalidate();
 }
 
@@ -926,10 +927,10 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
                 m_vim_hint_prefix = letter;
                 update_vim_link_hints('p', letter);
             } else {
-                bool background = m_vim_hint_mode == 'F';
                 // A foreground hint may focus an editor. Forward typing until WebContent reports its new focus.
-                m_vim_field_focus_pending = !background;
-                update_vim_link_hints(background ? 'b' : 's', m_vim_hint_prefix, letter);
+                m_vim_field_focus_pending = m_vim_hint_mode == 'f';
+                auto command = m_vim_hint_mode == 'f' ? 's' : m_vim_hint_mode - 'a' + 'A';
+                update_vim_link_hints(command, m_vim_hint_prefix, letter);
                 m_vim_hint_mode = 0;
                 m_vim_hint_prefix = 0;
             }
@@ -945,7 +946,7 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     }
 
     if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier) {
-        bool handled = m_vim_insert_mode || (m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000);
+        bool handled = m_vim_insert_mode || m_vim_prefix_key == 'F' || (m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000);
         m_vim_insert_mode = false;
         reset_vim_prefix();
         return handled;
@@ -961,19 +962,25 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
             key = event.text().at(0).toLatin1();
     }
 
-    bool has_g_prefix = m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000;
+    if (event.key() == Qt::Key_F && modifiers == Qt::ShiftModifier)
+        key = 'F';
+
+    // The hint action prefix waits for the next key or Escape, unlike the timed gg sequence.
+    char prefix = m_vim_prefix_key == 'F' || (m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000) ? m_vim_prefix_key : 0;
     reset_vim_prefix();
 
-    if (key == 'g' && !has_g_prefix) {
-        if (!event.isAutoRepeat())
-            m_vim_prefix.start();
-        return true;
-    }
-
-    if (key == 'f' || key == 'F') {
+    if (key == 'f' || (prefix == 'F' && (key == 'w' || key == 't' || key == 'y'))) {
         if (!event.isAutoRepeat()) {
             m_vim_hint_mode = key;
             update_vim_link_hints(key);
+        }
+        return true;
+    }
+
+    if ((key == 'g' && prefix != 'g') || key == 'F') {
+        if (!event.isAutoRepeat()) {
+            m_vim_prefix_key = key;
+            m_vim_prefix.start();
         }
         return true;
     }

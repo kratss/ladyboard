@@ -354,6 +354,7 @@ private:
     bool m_vim_ime_composing { false };
     bool m_vim_drain_scheduled { false };
     bool m_vim_replaying_key { false };
+    char m_vim_prefix_key { 0 };
     QElapsedTimer m_vim_prefix;
     Vector<OwnPtr<QKeyEvent>> m_vim_deferred_keys;
     HashTable<int> m_vim_consumed_presses;

@@ -88,7 +88,13 @@ public:
     bool has_traversable() const { return !m_traversable.is_null(); }
     ViewImplementation& view() const;
     bool displays_tab() const;
-    void select_vim_link_hint(String const&, bool open_in_background);
+    enum class VimHintAction : u8 {
+        CurrentTab,
+        NewTab,
+        NewWindow,
+        CopyURL,
+    };
+    void select_vim_link_hint(String const&, VimHintAction);
     String dump_process_tree() const;
     Optional<CanonicalNavigable&> hosted_navigable(Web::HTML::CrossProcessId) const;
     bool hosts_active_document_of(CanonicalNavigable const&) const;
@@ -197,7 +203,7 @@ private:
     struct PendingVimHint {
         u64 request_id;
         Web::HTML::CrossProcessId document_id;
-        bool open_in_background;
+        VimHintAction action;
     };
     Optional<PendingVimHint> m_pending_vim_hint_request;
     void relay_finished_input_event(WebContentPage const& reporting_page, u64 event_id, Web::EventResult);
