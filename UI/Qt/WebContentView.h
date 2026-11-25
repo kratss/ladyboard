@@ -334,6 +334,7 @@ private:
     Optional<ByteString> m_tooltip_text;
     bool route_vim_key(QKeyEvent&);
     bool handle_vim_key(QKeyEvent const&);
+    void schedule_vim_key_dispatch();
     void drain_vim_keys();
 
     bool m_vim_insert_mode { false };

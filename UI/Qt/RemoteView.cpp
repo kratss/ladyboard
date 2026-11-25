@@ -246,6 +246,16 @@ void RemoteView::release_backing_store_to_page(u64 page_id, i32 bitmap_id)
 void RemoteView::enqueue_input_event(Web::InputEvent event)
 {
     auto input_id = m_next_input_id++;
+    if (Application::browser_options().vim_navigation) {
+        auto may_change_focus = event.visit(
+            [](Web::KeyEvent const&) { return true; },
+            [](Web::MouseEvent const& mouse) {
+                return mouse.type == Web::MouseEvent::Type::MouseDown || mouse.type == Web::MouseEvent::Type::MouseUp;
+            },
+            [](auto const&) { return false; });
+        if (may_change_focus)
+            m_focus_changing_input_ids.set(input_id);
+    }
     event.visit(
         [&](Web::KeyEvent& event) {
             m_input_in_hub.set(input_id, move(event.browser_data));

@@ -166,6 +166,10 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         updateMicroFocus();
     };
 
+    on_focus_changing_input_finished = [this] {
+        schedule_vim_key_dispatch();
+    };
+
     setMouseTracking(true);
     setAcceptDrops(true);
 
@@ -873,35 +877,35 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
 
     if (modifiers == Qt::ControlModifier) {
         if (event.key() == Qt::Key_D) {
-            run_javascript("void window.scrollBy(0, window.innerHeight / 2)"_string);
+            scroll_for_vim_navigation('d');
             return true;
         }
         if (event.key() == Qt::Key_U) {
-            run_javascript("void window.scrollBy(0, -window.innerHeight / 2)"_string);
+            scroll_for_vim_navigation('u');
             return true;
         }
     }
 
     switch (key) {
     case 'h':
-        run_javascript("void window.scrollBy(-40, 0)"_string);
+        scroll_for_vim_navigation('h');
         return true;
     case 'j':
-        run_javascript("void window.scrollBy(0, 40)"_string);
+        scroll_for_vim_navigation('j');
         return true;
     case 'k':
-        run_javascript("void window.scrollBy(0, -40)"_string);
+        scroll_for_vim_navigation('k');
         return true;
     case 'l':
-        run_javascript("void window.scrollBy(40, 0)"_string);
+        scroll_for_vim_navigation('l');
         return true;
     case 'g':
         if (!event.isAutoRepeat())
-            run_javascript("void window.scrollTo(window.scrollX, 0)"_string);
+            scroll_for_vim_navigation('g');
         return true;
     case 'G':
         if (!event.isAutoRepeat())
-            run_javascript("void window.scrollTo(window.scrollX, document.scrollingElement.scrollHeight)"_string);
+            scroll_for_vim_navigation('G');
         return true;
     case 'H':
     case 'L':
@@ -930,7 +934,7 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
 
 bool WebContentView::route_vim_key(QKeyEvent& event)
 {
-    if (!WebView::Application::browser_options().vim_navigation || !on_vim_browser_command || !hasFocus() || is_page_covered_by_overlay())
+    if (!Application::browser_options().vim_navigation || !on_vim_browser_command || !hasFocus() || is_page_covered_by_overlay())
         return false;
 
     if (m_vim_replaying_key || (m_vim_deferred_keys.is_empty() && !has_pending_focus_changing_input())) {
@@ -949,21 +953,24 @@ bool WebContentView::route_vim_key(QKeyEvent& event)
     }
 
     m_vim_deferred_keys.append(adopt_own(*event.clone()));
-    if (!m_vim_drain_scheduled)
-        drain_vim_keys();
+    schedule_vim_key_dispatch();
     return true;
+}
+
+void WebContentView::schedule_vim_key_dispatch()
+{
+    if (m_vim_drain_scheduled || m_vim_deferred_keys.is_empty() || has_pending_focus_changing_input())
+        return;
+
+    m_vim_drain_scheduled = true;
+    QTimer::singleShot(0, this, &WebContentView::drain_vim_keys);
 }
 
 void WebContentView::drain_vim_keys()
 {
     m_vim_drain_scheduled = false;
-    if (m_vim_deferred_keys.is_empty())
+    if (m_vim_deferred_keys.is_empty() || has_pending_focus_changing_input())
         return;
-    if (has_pending_focus_changing_input()) {
-        m_vim_drain_scheduled = true;
-        QTimer::singleShot(8, this, &WebContentView::drain_vim_keys);
-        return;
-    }
 
     auto event = m_vim_deferred_keys.take_first();
     m_vim_replaying_key = true;
@@ -973,10 +980,7 @@ void WebContentView::drain_vim_keys()
         keyReleaseEvent(event.ptr());
     m_vim_replaying_key = false;
 
-    if (!m_vim_deferred_keys.is_empty()) {
-        m_vim_drain_scheduled = true;
-        QTimer::singleShot(0, this, &WebContentView::drain_vim_keys);
-    }
+    schedule_vim_key_dispatch();
 }
 
 void WebContentView::keyPressEvent(QKeyEvent* event)
@@ -1004,7 +1008,7 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
     }
 
     if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && is_loading()
-        && (!WebView::Application::browser_options().vim_navigation || (!input_method_state().is_enabled && !m_vim_ime_composing))) {
+        && (!Application::browser_options().vim_navigation || (!input_method_state().is_enabled && !m_vim_ime_composing))) {
         stop_loading();
         event->accept();
         return;

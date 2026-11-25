@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/HashTable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Queue.h>
 #include <Hub/View.h>
@@ -69,7 +70,12 @@ public:
     void did_finish_handling_key_event(u64 input_id, Web::KeyEvent);
     void did_finish_handling_mouse_event(u64 input_id, Web::MouseEvent, Web::EventResult);
     void did_finish_handling_drag_event(u64 input_id, Web::DragEvent);
-    void release_input(u64 input_id) { m_input_in_hub.remove(input_id); }
+    void release_input(u64 input_id)
+    {
+        m_input_in_hub.remove(input_id);
+        if (m_focus_changing_input_ids.remove(input_id) && m_focus_changing_input_ids.is_empty() && on_focus_changing_input_finished)
+            on_focus_changing_input_finished();
+    }
 
     WebView::IsPrivate is_private() const { return m_is_private; }
     URL::Origin permission_origin() const { return *m_state.permission_origin; }
@@ -164,6 +170,9 @@ public:
     }
     void enable_picture_in_picture_controls() { HubConnection::the().async_view_enable_picture_in_picture_controls(view_id()); }
     void enqueue_input_event(Web::InputEvent);
+    bool has_pending_focus_changing_input() const { return !m_focus_changing_input_ids.is_empty(); }
+    Function<void()> on_focus_changing_input_finished;
+    void scroll_for_vim_navigation(u8 command) { HubConnection::the().async_view_scroll_for_vim_navigation(view_id(), command); }
     String current_host_for_settings() const { return m_state.host_for_settings; }
     void update_interface_color_scheme() { HubConnection::the().async_view_update_interface_color_scheme(view_id()); }
     void update_system_theme(Core::AnonymousBuffer const& theme) { HubConnection::the().async_view_set_system_theme(view_id(), theme); }
@@ -356,6 +365,7 @@ private:
 
     // What only the UI can hold of the input events that the Hub has yet to finish with.
     HashMap<u64, OwnPtr<Web::BrowserInputData>> m_input_in_hub;
+    HashTable<u64> m_focus_changing_input_ids;
     u64 m_next_input_id { 1 };
 
 public:

@@ -3213,15 +3213,6 @@ void ViewImplementation::debug_request(ByteString const& request, ByteString con
     page().async_debug_request(request, argument);
 }
 
-bool ViewImplementation::has_pending_focus_changing_input() const
-{
-    return any_of(m_pending_input_events, [](auto const& pending) {
-        if (auto const* mouse = pending.event.template get_pointer<Web::MouseEvent>())
-            return mouse->type == Web::MouseEvent::Type::MouseDown || mouse->type == Web::MouseEvent::Type::MouseUp;
-        return pending.event.template has<Web::KeyEvent>();
-    });
-}
-
 void ViewImplementation::run_javascript(String const& js_source)
 {
     page().async_run_javascript(js_source);

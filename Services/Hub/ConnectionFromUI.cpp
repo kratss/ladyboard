@@ -606,6 +606,7 @@ Messages::HubServer::InitializeResponse ConnectionFromUI::initialize()
     state.blocks_pop_ups = Application::the().blocks_pop_ups();
     state.devtools_enabled = Application::the().devtools_enabled();
     state.sandbox_is_disabled = options.disable_sandbox == WebView::DisableSandbox::Yes;
+    state.vim_navigation = options.vim_navigation;
     state.gpu_painting_enabled = Application::the().compositor_gpu_painting_enabled();
     state.downloads = downloads();
     state.urls = options.urls;
@@ -1457,6 +1458,40 @@ void ConnectionFromUI::view_select_dropdown_closed(u64 view_id, Optional<u32> se
     if (auto* view = find_view(view_id)) {
         view->select_dropdown_closed(selected_item_id);
         view->push_state_to_ui();
+    }
+}
+
+void ConnectionFromUI::view_scroll_for_vim_navigation(u64 view_id, u8 command)
+{
+    auto* view = find_view(view_id);
+    if (!view)
+        return;
+
+    switch (command) {
+    case 'd':
+        view->run_javascript("void window.scrollBy(0, window.innerHeight / 2)"_string);
+        break;
+    case 'u':
+        view->run_javascript("void window.scrollBy(0, -window.innerHeight / 2)"_string);
+        break;
+    case 'h':
+        view->run_javascript("void window.scrollBy(-40, 0)"_string);
+        break;
+    case 'j':
+        view->run_javascript("void window.scrollBy(0, 40)"_string);
+        break;
+    case 'k':
+        view->run_javascript("void window.scrollBy(0, -40)"_string);
+        break;
+    case 'l':
+        view->run_javascript("void window.scrollBy(40, 0)"_string);
+        break;
+    case 'g':
+        view->run_javascript("void window.scrollTo(window.scrollX, 0)"_string);
+        break;
+    case 'G':
+        view->run_javascript("void window.scrollTo(window.scrollX, document.scrollingElement.scrollHeight)"_string);
+        break;
     }
 }
 

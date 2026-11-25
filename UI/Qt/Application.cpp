@@ -972,6 +972,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     if (auto result = crash_report_store.initialize_browser_crash_handler(); result.is_error())
         warnln("Could not prepare UI crash reporting: {}", result.error());
 
+    m_browser_options.vim_navigation = state.vim_navigation;
     m_browser_options.urls = move(state.urls);
     m_browser_options.raw_urls = move(state.raw_urls);
     m_browser_options.devtools_port = state.devtools_port;

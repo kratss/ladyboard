@@ -535,7 +535,6 @@ public:
 
     void debug_request(ByteString const& request, ByteString const& argument = {});
 
-    bool has_pending_focus_changing_input() const;
     void run_javascript(String const&);
     void js_console_input(String const&);
     void exit_fullscreen();
