@@ -15,6 +15,7 @@
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/MicrophoneAuthorizer.h>
+#include <LibWebView/Omnibox.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
@@ -245,6 +246,20 @@ void Tab::initialize(Optional<u64> hub_view_id)
         case 'b':
             show_vim_quickmarks();
             break;
+        case 'y':
+            QApplication::clipboard()->setText(qstring_from_ak_string(view().url().serialize()));
+            break;
+        case 'p': {
+            auto input = ak_string_from_qstring(QApplication::clipboard()->text().trimmed());
+            if (input.is_empty())
+                break;
+            auto kind = WebView::classify_user_input(input).classification == WebView::UserInputClassification::Search
+                ? WebView::OmniboxDestinationKind::Search
+                : WebView::OmniboxDestinationKind::URL;
+            auto url = WebView::url_for_omnibox_destination(input, kind, Application::settings().search_engine_settings().engine, WebView::AppendTLD::No);
+            location_edit_return_pressed(AK::move(input), AK::move(url), kind);
+            break;
+        }
         case 'o':
             focus_location_editor();
             break;

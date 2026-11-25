@@ -977,7 +977,8 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
         return true;
     }
 
-    if ((key == 'g' && prefix != 'g') || key == 'F') {
+    bool starts_double_key_binding = (key == 'g' || key == 'y' || key == 'p') && prefix != key;
+    if (starts_double_key_binding || key == 'F') {
         if (!event.isAutoRepeat()) {
             m_vim_prefix_key = key;
             m_vim_prefix.start();
@@ -1031,6 +1032,8 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     case 'd':
     case 'u':
     case 'b':
+    case 'y':
+    case 'p':
     case 'o':
     case 'O':
     case '/':
