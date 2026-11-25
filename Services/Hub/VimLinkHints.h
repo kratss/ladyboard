@@ -34,6 +34,7 @@ inline constexpr auto show_vim_link_hints_script = R"js(
         return element.isContentEditable && !element.parentElement?.isContentEditable;
     }
 
+    const includeControls = includeFields || browserPage;
     const controls = 'button, select, summary, label, input[type=checkbox], input[type=radio], input[type=button], input[type=submit], input[type=reset], [role=button], [role=tab], [role=switch]';
     const linkProtocols = new Set(['http:', 'https:', 'file:']);
     function isCandidate(element) {
@@ -41,7 +42,7 @@ inline constexpr auto show_vim_link_hints_script = R"js(
             return true;
         if (element.matches('a[href]'))
             return linkProtocols.has(element.protocol) || (browserPage && element.protocol === 'about:');
-        if (!browserPage || !element.matches(controls) || element.matches(':disabled, [aria-disabled=true]'))
+        if (!includeControls || !element.matches(controls) || element.matches(':disabled, [aria-disabled=true]'))
             return false;
         if (element.localName === 'label') {
             const control = element.control;
@@ -71,7 +72,7 @@ inline constexpr auto show_vim_link_hints_script = R"js(
     }
 
     let selector = 'a[href]';
-    if (browserPage)
+    if (includeControls)
         selector += ', ' + controls;
     if (includeFields)
         selector += ', input, textarea, [contenteditable]';
