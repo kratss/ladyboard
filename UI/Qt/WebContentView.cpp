@@ -849,10 +849,39 @@ void WebContentView::cancel_vim_link_hints()
     update_vim_link_hints('x');
 }
 
+void WebContentView::set_vim_editing_popup(QWidget* popup)
+{
+    if (!Application::browser_options().vim_navigation)
+        return;
+    m_vim_editing_popup = popup;
+    if (popup) {
+        cancel_vim_link_hints();
+        reset_vim_prefix();
+        m_vim_deferred_keys.clear();
+    }
+    update_vim_navigation_activity();
+    // Qt can finish moving focus between the popup and the browser after Show/Hide.
+    QTimer::singleShot(0, this, &WebContentView::update_vim_navigation_activity);
+}
+
+QWidget* WebContentView::vim_popup_input_target() const
+{
+    if (!m_vim_editing_popup || !m_vim_editing_popup->isVisible())
+        return nullptr;
+    auto* active_popup = QApplication::activePopupWidget();
+    if (active_popup && active_popup != m_vim_editing_popup) {
+        // A combo box may have opened its own popup inside the bookmark editor.
+        return nullptr;
+    }
+    auto* focused = m_vim_editing_popup->focusWidget();
+    return focused ? focused : m_vim_editing_popup->focusProxy();
+}
+
 bool WebContentView::vim_page_routing_enabled() const
 {
     return Application::browser_options().vim_navigation && on_vim_browser_command
-        && hasFocus() && isActiveWindow() && !is_page_covered_by_overlay()
+        && hasFocus() && isActiveWindow() && !m_vim_editing_popup
+        && !QApplication::activePopupWidget() && !is_page_covered_by_overlay()
         && !m_compositor_layer_picker.has_value() && !is_node_picker_active();
 }
 
@@ -1038,7 +1067,7 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
         if (!event.isAutoRepeat()) {
             // A command may switch focus or close this view. Record key ownership first.
             QTimer::singleShot(0, this, [this, key] {
-                if (hasFocus() && on_vim_browser_command)
+                if (vim_page_routing_enabled())
                     on_vim_browser_command(key);
             });
         }
@@ -1103,6 +1132,13 @@ void WebContentView::drain_vim_keys()
 
 void WebContentView::keyPressEvent(QKeyEvent* event)
 {
+    // Qt normally dispatches popup input directly. Honor the popup focus even if an event reaches the page view.
+    if (auto* target = vim_popup_input_target()) {
+        QApplication::sendEvent(target, event);
+        event->accept();
+        return;
+    }
+
     if (m_compositor_layer_picker.has_value()) {
         if (event->key() == Qt::Key_Escape) {
             auto picker = m_compositor_layer_picker.release_value();
@@ -1139,6 +1175,13 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
 
 void WebContentView::keyReleaseEvent(QKeyEvent* event)
 {
+    // Qt normally dispatches popup input directly. Honor the popup focus even if an event reaches the page view.
+    if (auto* target = vim_popup_input_target()) {
+        QApplication::sendEvent(target, event);
+        event->accept();
+        return;
+    }
+
     if (m_compositor_layer_picker.has_value() || is_node_picker_active()) {
         event->accept();
         return;
@@ -1153,6 +1196,13 @@ void WebContentView::keyReleaseEvent(QKeyEvent* event)
 
 void WebContentView::inputMethodEvent(QInputMethodEvent* event)
 {
+    // Qt normally dispatches popup input directly. Honor the popup focus even if an event reaches the page view.
+    if (auto* target = vim_popup_input_target()) {
+        QApplication::sendEvent(target, event);
+        event->accept();
+        return;
+    }
+
     if (is_node_picker_active()) {
         event->accept();
         return;
@@ -1169,6 +1219,8 @@ void WebContentView::inputMethodEvent(QInputMethodEvent* event)
 
 QVariant WebContentView::inputMethodQuery(Qt::InputMethodQuery query) const
 {
+    if (auto* target = vim_popup_input_target())
+        return target->inputMethodQuery(query);
     if (auto result = input_method_query_for_state(input_method_state(), query, device_pixel_ratio()); result.isValid())
         return result;
     return WebContentViewBase::inputMethodQuery(query);

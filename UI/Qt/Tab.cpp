@@ -1612,6 +1612,13 @@ bool Tab::event(QEvent* event)
 
 bool Tab::eventFilter(QObject* watched, QEvent* event)
 {
+    if (m_bookmark_popover && watched == m_bookmark_popover) {
+        if (event->type() == QEvent::Show)
+            m_view->set_vim_editing_popup(m_bookmark_popover);
+        else if (event->type() == QEvent::Hide)
+            m_view->set_vim_editing_popup(nullptr);
+    }
+
     // NB: The hover text lets the pointer through, so it moves aside when the pointer comes near it.
     if (watched == m_view && event->type() == QEvent::MouseMove && !m_hover_text.isEmpty()
         && hover_text_belongs_on_right(static_cast<QMouseEvent*>(event)->position().toPoint()) != m_hover_text_is_on_right)
@@ -1708,6 +1715,7 @@ void Tab::show_bookmark_popover()
             m_location_edit->animate_trailing_action_change(LocationEdit::TrailingActionMotion::Fade, remove);
         };
         m_location_edit->follow_bookmark_popover(*m_bookmark_popover);
+        m_bookmark_popover->installEventFilter(this);
     }
     m_bookmark_popover->update_chrome_style(palette());
     m_bookmark_popover->set_bookmark(bookmark->id, just_added);

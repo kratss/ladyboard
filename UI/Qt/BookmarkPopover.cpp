@@ -95,6 +95,7 @@ BookmarkPopover::BookmarkPopover(QWidget* parent)
     m_name_field->setAccessibleName("Name");
     QObject::connect(m_name_field, &QLineEdit::returnPressed, this, [this] { close(); });
     add_field("Name", m_name_field);
+    setFocusProxy(m_name_field);
 
     // NB: The picker is made anew each time the popover opens, as the folders may have changed.
     m_folder_row = add_field("Folder", new QWidget);
@@ -192,7 +193,7 @@ void BookmarkPopover::save()
 void BookmarkPopover::showEvent(QShowEvent* event)
 {
     Popover::showEvent(event);
-    m_name_field->setFocus();
+    m_name_field->setFocus(Qt::PopupFocusReason);
     m_name_field->selectAll();
 }
 
