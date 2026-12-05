@@ -3674,6 +3674,16 @@ void TabWidget::window_control_buttons_changed()
     rebuild_layout();
 }
 
+void TabWidget::set_tabs_disabled(bool disabled)
+{
+    if (m_tabs_disabled == disabled)
+        return;
+    m_tabs_disabled = disabled;
+    if (!disabled)
+        m_all_tabs_button->show();
+    rebuild_layout();
+}
+
 void TabWidget::set_vertical_tabs_enabled(bool enabled)
 {
     if (m_vertical_tabs_enabled == enabled)
@@ -4418,7 +4428,8 @@ int TabWidget::vertical_tabs_layout_width() const
 
 bool TabWidget::should_show_window_controls_in_tab_toolbar() const
 {
-    return m_window_controls_visible && m_tab_bar->tab_layout() != TabLayout::Horizontal && !vertical_tabs_hold_window_controls() && !toolbar_is_in_sidebar();
+    return m_window_controls_visible
+        && (m_tabs_disabled || (m_tab_bar->tab_layout() != TabLayout::Horizontal && !vertical_tabs_hold_window_controls() && !toolbar_is_in_sidebar()));
 }
 
 // The expanded sidebar holds the window controls when they are on its side. With everything in the sidebar, they stay
@@ -4906,6 +4917,17 @@ void TabWidget::place_toolbar_sidebar_buttons()
         m_toolbar->restore_trailing_sidebar_slot();
 
     trailing_slot.setVisible(m_tab_bar_visible && on_right);
+
+    if (m_tabs_disabled) {
+        if (m_ladybird_buttons->parentWidget() != &slot)
+            static_cast<QBoxLayout*>(slot.layout())->insertWidget(0, m_ladybird_buttons, 0, Qt::AlignVCenter);
+        m_ladybird_button->set_tile_vertical_offset(0);
+        m_all_tabs_button->hide();
+        m_vertical_tabs_toggle_button->hide();
+        m_ladybird_buttons->show();
+        slot.setVisible(m_tab_bar_visible);
+        return;
+    }
 
     if (!m_tab_bar_visible || !is_vertical || (m_vertical_tabs_expanded && !on_right)) {
         slot.hide();
@@ -5414,7 +5436,7 @@ void TabWidget::update_tab_chrome_visibility()
 {
     auto tab_layout = m_tab_bar->tab_layout();
     auto is_horizontal = tab_layout == TabLayout::Horizontal;
-    auto show_top_row = m_tab_bar_visible && is_horizontal;
+    auto show_top_row = m_tab_bar_visible && is_horizontal && !m_tabs_disabled;
     m_tab_bar_row->setVisible(show_top_row);
     m_toolbar->setVisible(m_tab_bar_visible);
     m_toolbar_placeholder->setVisible(m_tab_bar_visible && m_toolbar_follows_page_column);
@@ -5423,6 +5445,7 @@ void TabWidget::update_tab_chrome_visibility()
     update_vertical_tabs_content_separator();
 
     auto show_window_controls = m_window_controls_visible
+        && !m_tabs_disabled
         && m_tab_bar_visible
         && (is_horizontal || (!use_native_macos_window_controls() && (vertical_tabs_hold_window_controls() || toolbar_is_in_sidebar())));
     if (m_window_controls_reveal) {

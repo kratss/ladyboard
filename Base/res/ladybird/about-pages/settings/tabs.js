@@ -1,3 +1,5 @@
+const tabsDisabled = document.querySelector("#tabs-disabled");
+let supportsTabLayouts = false;
 const tabLayoutGroup = document.querySelector("#tab-layout-group");
 const tabLayoutInputs = tabLayoutGroup.querySelectorAll('input[name="tab-layout"]');
 const verticalTabsExpandOnHover = document.querySelector("#vertical-tabs-expand-on-hover");
@@ -10,7 +12,9 @@ let TAB_SETTINGS = {};
 
 const loadFeatures = features => {
     // Without vertical tabs, there is no choice of tab layout to make.
-    tabLayoutGroup.classList.toggle("hidden", !features?.verticalTabs);
+    supportsTabLayouts = !!features?.verticalTabs;
+    tabsDisabled.parentElement.classList.toggle("hidden", !supportsTabLayouts);
+    updateVerticalTabsDependentSettings();
     if (!features?.verticalTabs) {
         verticalTabsExpandOnHover.parentElement.classList.add("hidden");
         verticalTabsPosition.parentElement.classList.add("hidden");
@@ -18,6 +22,7 @@ const loadFeatures = features => {
 };
 
 const updateVerticalTabsDependentSettings = () => {
+    tabLayoutGroup.classList.toggle("hidden", !supportsTabLayouts || !!TAB_SETTINGS.tabsDisabled);
     const verticalTabsEnabled = !!TAB_SETTINGS.verticalTabsEnabled && !tabLayoutGroup.classList.contains("hidden");
     verticalTabsExpandOnHover.parentElement.classList.toggle("hidden", !verticalTabsEnabled);
     // With everything in the sidebar, the sidebar is always on the left.
@@ -43,6 +48,7 @@ const loadSettings = settings => {
 
     TAB_SETTINGS = settings.tabs || {};
 
+    tabsDisabled.checked = !!TAB_SETTINGS.tabsDisabled;
     const layout = tabLayout();
     for (const input of tabLayoutInputs) input.checked = input.value === layout;
     verticalTabsExpandOnHover.checked = !!TAB_SETTINGS.verticalTabsExpandOnHover;
@@ -60,6 +66,12 @@ const loadSettings = settings => {
 function saveTabSettings() {
     ladybird.sendMessage("setTabSettings", TAB_SETTINGS);
 }
+
+tabsDisabled.addEventListener("change", () => {
+    TAB_SETTINGS.tabsDisabled = tabsDisabled.checked;
+    updateVerticalTabsDependentSettings();
+    saveTabSettings();
+});
 
 for (const input of tabLayoutInputs) {
     input.addEventListener("change", () => {

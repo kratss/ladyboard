@@ -361,6 +361,7 @@ public:
     void set_window_controls_visible(bool);
     void window_control_buttons_changed();
     void update_window_button_icons();
+    void set_tabs_disabled(bool);
     void set_vertical_tabs_enabled(bool);
     void set_everything_in_sidebar(bool);
     void set_vertical_tabs_expanded(bool);
@@ -507,6 +508,7 @@ private:
     QSpacerItem* m_vertical_tabs_header_spacer { nullptr };
     QSpacerItem* m_vertical_tabs_footer_spacer { nullptr };
     bool m_tab_bar_visible { true };
+    bool m_tabs_disabled { false };
     bool m_window_controls_visible { true };
     bool m_vertical_tabs_enabled { false };
     bool m_everything_in_sidebar { false };

@@ -664,12 +664,33 @@ void BrowserWindow::show_window_context_menu(QPoint global_position)
 void BrowserWindow::update_tabs_display()
 {
     auto const& settings = Application::settings().tab_settings();
-    m_tabs_container->set_vertical_tabs_enabled(settings.vertical_tabs_enabled);
+    m_tabs_container->set_vertical_tabs_enabled(!settings.tabs_disabled && settings.vertical_tabs_enabled);
     m_tabs_container->set_vertical_tabs_expanded(settings.vertical_tabs_expanded);
     m_tabs_container->set_vertical_tabs_expand_on_hover(settings.vertical_tabs_expand_on_hover);
     // NB: With everything in the sidebar, the sidebar is on the left, beside the traffic lights.
     m_tabs_container->set_vertical_tabs_position(settings.everything_in_sidebar ? WebView::VerticalTabsPosition::Left : settings.vertical_tabs_position);
-    m_tabs_container->set_everything_in_sidebar(settings.everything_in_sidebar);
+    m_tabs_container->set_everything_in_sidebar(!settings.tabs_disabled && settings.everything_in_sidebar);
+    m_tabs_container->set_tabs_disabled(settings.tabs_disabled);
+    if (settings.tabs_disabled && tab_count() > 1)
+        QTimer::singleShot(0, this, &BrowserWindow::split_tabs_into_windows);
+}
+
+void BrowserWindow::split_tabs_into_windows()
+{
+    if (!Application::settings().tab_settings().tabs_disabled || tab_count() < 2)
+        return;
+
+    auto was_active = isActiveWindow();
+    auto* kept_tab = current_tab();
+    for (int index = tab_count() - 1; index >= 0; --index) {
+        if (tab_at(index) == kept_tab)
+            continue;
+        auto& window = Application::the().new_window({}, Application::the().configuration_for_new_window(), IsPopupWindow::No, m_is_private, {}, ShowWindow::No);
+        move_tab_to_window(index, window, 0);
+        window.show();
+    }
+    if (was_active)
+        activateWindow();
 }
 
 void BrowserWindow::rebuild_bookmarks_menu()
@@ -750,6 +771,7 @@ void BrowserWindow::restore_tabs(Vector<RestoredSessionTab> const& tabs, i64 act
         if (i != active_index)
             create_restored_tab(tabs[i], static_cast<int>(i), !tabs[i].pinned);
     }
+    split_tabs_into_windows();
 }
 
 SessionStore& BrowserWindow::session() const
@@ -806,6 +828,8 @@ Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, Optional
     cancel_window_close_preflight();
     if (!hub_view_id.has_value())
         return create_new_tab(activate_tab, TabLocation::end());
+    if (Application::settings().tab_settings().tabs_disabled && tab_count() != 0)
+        return *Application::the().new_window({}, Application::the().configuration_for_new_window(), IsPopupWindow::No, m_is_private, hub_view_id).current_tab();
 
     auto* tab = new Tab(this, hub_view_id);
 
@@ -839,6 +863,11 @@ bool BrowserWindow::has_chrome_in_titlebar()
 
 Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, TabLocation location)
 {
+    if (Application::settings().tab_settings().tabs_disabled && tab_count() != 0) {
+        auto& window = Application::the().new_window({}, Application::the().configuration_for_new_window(), IsPopupWindow::No, m_is_private);
+        return window.create_new_tab(Web::HTML::ActivateTab::Yes, TabLocation::end());
+    }
+
     cancel_window_close_preflight();
 
     auto* tab = new Tab(this);
@@ -1008,6 +1037,9 @@ void BrowserWindow::move_tab_to_window(int index, BrowserWindow& target_window, 
         move_tab(index, target_index);
         return;
     }
+
+    if (Application::settings().tab_settings().tabs_disabled && target_window.tab_count() != 0)
+        return;
 
     if (is_private() != target_window.is_private())
         return;

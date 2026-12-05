@@ -99,6 +99,7 @@ enum class VerticalTabsPosition : u8 {
 };
 
 struct TabSettings {
+    bool tabs_disabled { false };
     bool vertical_tabs_enabled { false };
     bool vertical_tabs_expanded { true };
     bool vertical_tabs_expand_on_hover { false };

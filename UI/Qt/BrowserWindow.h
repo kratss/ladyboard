@@ -232,6 +232,7 @@ public:
     }
 
     void update_tabs_display();
+    void split_tabs_into_windows();
 
     void rebuild_bookmarks_menu();
     enum class DetachedWindowFollowsPointer : bool {

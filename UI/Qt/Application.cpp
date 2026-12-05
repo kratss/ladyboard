@@ -1487,6 +1487,12 @@ Optional<String> Application::system_font_family() const
 
 BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation)
 {
+    if (settings().tab_settings().tabs_disabled && initial_urls.size() > 1) {
+        for (size_t index = initial_urls.size(); index-- > 1;)
+            new_window({ initial_urls[index] }, configuration_for_new_window(), is_popup_window, is_private, {}, show_window);
+        return new_window({ initial_urls.first() }, configuration, is_popup_window, is_private, hub_view_id, show_window, move(initial_navigation));
+    }
+
     auto* window = new BrowserWindow(initial_urls, is_popup_window, is_private, hub_view_id);
 
     auto should_focus_location_editor = initial_urls.size() == 1 && initial_urls.first() == Application::settings().new_tab_page_url();
@@ -2008,15 +2014,18 @@ void Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
             Optional<int> pinned_index;
             if (restoring_to_source_window && unit.source_tab_index.has_value())
                 pinned_index = static_cast<int>(*unit.source_tab_index);
-            window->pin_tab(tab, pinned_index);
+            static_cast<BrowserWindow*>(tab.window())->pin_tab(tab, pinned_index);
         }
         ++restored_tab_index;
     }
 
     // Pinning a reopened tab can move it, so its index is resolved only now.
     if (tab_to_activate) {
-        if (auto index = window->tab_index(tab_to_activate); index >= 0)
-            window->activate_tab(index);
+        auto& restored_window = *static_cast<BrowserWindow*>(tab_to_activate->window());
+        if (auto index = restored_window.tab_index(tab_to_activate); index >= 0)
+            restored_window.activate_tab(index);
+        if (&restored_window != window)
+            restored_window.activateWindow();
     }
 
     update_reopen_recently_closed_actions();
@@ -2449,7 +2458,8 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
             ? BrowserWindow::TabLocation::after_tab(*previous_tab)
             : BrowserWindow::TabLocation::end();
         auto& tab = window.new_tab_from_url(url, Web::HTML::ActivateTab::No, location);
-        previous_tab = &tab;
+        if (!settings().tab_settings().tabs_disabled)
+            previous_tab = &tab;
     }
 }
 
