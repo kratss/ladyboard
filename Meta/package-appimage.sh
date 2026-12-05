@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 
-# Packages an installed Ladybird build as an AppImage, which names the zsync file that updates it.
+# Packages an installed Ladybird build as an AppImage. The upstream variant advertises a zsync update file.
 #
-# Usage: package-appimage.sh BUILD_DIRECTORY VERSION ARCHITECTURE OUTPUT_DIRECTORY
-# BUILD_DIRECTORY is a configured and built Distribution build of Linux, and ARCHITECTURE is x86_64 or arm64.
+# Usage: package-appimage.sh BUILD_DIRECTORY VERSION ARCHITECTURE OUTPUT_DIRECTORY [--vim-navigation]
+# BUILD_DIRECTORY is a configured and built Linux build, and ARCHITECTURE is x86_64 or arm64.
 
 set -euo pipefail
 
-if [ "$#" -ne 4 ]; then
-    echo "Usage: $0 BUILD_DIRECTORY VERSION ARCHITECTURE OUTPUT_DIRECTORY" >&2
+if [ "$#" -lt 4 ] || [ "$#" -gt 5 ] || { [ "$#" -eq 5 ] && [ "$5" != --vim-navigation ]; }; then
+    echo "Usage: $0 BUILD_DIRECTORY VERSION ARCHITECTURE OUTPUT_DIRECTORY [--vim-navigation]" >&2
     exit 1
 fi
 
+vim_navigation=${5-}
 version=$2
 case "$3" in
     x86_64) architecture=x86_64 ;;
@@ -43,7 +44,12 @@ case "$architecture" in
 esac
 
 name="ladybird-${version}-Linux-${architecture}.AppImage"
-update_information="zsync|https://download.ladybird.org/linux/latest/ladybird-Linux-${architecture}.AppImage.zsync"
+update_options=()
+if [ -n "$vim_navigation" ]; then
+    name="ladybird-vim-${version}-Linux-${architecture}.AppImage"
+else
+    update_options=(-u "zsync|https://download.ladybird.org/linux/latest/ladybird-Linux-${architecture}.AppImage.zsync")
+fi
 
 work_directory=$(mktemp -d)
 trap 'rm -rf "$work_directory"' EXIT
@@ -64,24 +70,64 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 
 appdir="$work_directory/AppDir"
 for component in ladybird_Runtime ladybird_Freedesktop; do
-    cmake --install "$build_directory" --prefix "$appdir/usr" --component "$component"
+    cmake --install "$build_directory" --prefix "$appdir/usr" --component "$component" --strip
 done
 echo AppImage >"$appdir/usr/share/Lagom/package-format"
 
-"$work_directory/linuxdeploy" --appdir "$appdir" \
+# Keep the installed runpaths working on systems that use lib64.
+if [ -d "$appdir/usr/lib64" ] && [ ! -e "$appdir/usr/lib" ]; then
+    mv "$appdir/usr/lib64" "$appdir/usr/lib"
+    ln -s lib "$appdir/usr/lib64"
+fi
+
+desktop_file="$appdir/usr/share/applications/org.ladybird.Ladybird.desktop"
+icon_file="$appdir/usr/share/icons/hicolor/scalable/apps/org.ladybird.Ladybird.svg"
+if [ -n "$vim_navigation" ]; then
+    vim_desktop_file="${desktop_file%.desktop}Vim.desktop"
+    vim_icon_file="${icon_file%.svg}Vim.svg"
+    sed -e 's/^Name=Ladybird$/Name=Ladybird Vim/' -e 's/^Icon=.*/Icon=org.ladybird.LadybirdVim/' "$desktop_file" >"$vim_desktop_file"
+    mv "$icon_file" "$vim_icon_file"
+    rm "$desktop_file"
+    desktop_file=$vim_desktop_file
+    icon_file=$vim_icon_file
+fi
+
+# A build that uses system Qt has no installed Qt plugins for linuxdeploy to discover.
+if [ ! -d "$appdir/usr/Qt6/plugins/platforms" ]; then
+    qt_plugins=$(qtpaths6 --plugin-dir)
+    for plugin_type in iconengines imageformats platforminputcontexts platforms position \
+        wayland-decoration-client wayland-graphics-integration-client wayland-shell-integration xcbglintegrations; do
+        if [ -d "$qt_plugins/$plugin_type" ]; then
+            mkdir -p "$appdir/usr/Qt6/plugins"
+            cp -R "$qt_plugins/$plugin_type" "$appdir/usr/Qt6/plugins/"
+        fi
+    done
+    printf '[Paths]\nPrefix = ..\nPlugins = Qt6/plugins\n' >"$appdir/usr/bin/qt.conf"
+fi
+
+plugin_options=()
+while IFS= read -r -d '' plugin; do
+    plugin_options+=(--deploy-deps-only "$plugin")
+done < <(find "$appdir/usr/Qt6/plugins" -type f -name '*.so' -print0)
+
+# CMake has already stripped Ladybird. Use the host patchelf for the host ELF layout.
+NO_STRIP=1 PATCHELF="$(command -v patchelf)" "$work_directory/linuxdeploy" --appdir "$appdir" \
     --deploy-deps-only "$appdir/usr/lib" --deploy-deps-only "$appdir/usr/libexec" \
     --executable "$appdir/usr/bin/Ladybird" \
-    --desktop-file "$appdir/usr/share/applications/org.ladybird.Ladybird.desktop" \
-    --icon-file "$appdir/usr/share/icons/hicolor/scalable/apps/org.ladybird.Ladybird.svg"
+    --desktop-file "$desktop_file" --icon-file "$icon_file" "${plugin_options[@]}"
 
 # linuxdeploy gives every library the runpath of one in usr/lib, which the plugins in directories below it do not share.
 while IFS= read -r library; do
     if patchelf --print-rpath "$library" >/dev/null 2>&1; then
         patchelf --set-rpath "\$ORIGIN:\$ORIGIN/$(realpath --relative-to="$(dirname "$library")" "$appdir/usr/lib")" "$library"
     fi
-done < <(find "$appdir/usr/lib" -mindepth 2 -type f -name '*.so*')
+done < <(find "$appdir/usr/lib" "$appdir/usr/Qt6/plugins" -mindepth 2 -type f -name '*.so*')
 
-ln -sf usr/bin/Ladybird "$appdir/AppRun"
+if [ -n "$vim_navigation" ]; then
+    install -m755 "$(dirname "$0")/appimage-vim-apprun.sh" "$appdir/AppRun"
+else
+    ln -sf usr/bin/Ladybird "$appdir/AppRun"
+fi
 
 ARCH="$architecture" "$work_directory/appimagetool" --no-appstream --runtime-file "$work_directory/runtime" \
-    -u "$update_information" "$appdir" "$output_directory/$name"
+    "${update_options[@]}" "$appdir" "$output_directory/$name"
