@@ -49,6 +49,7 @@
 #include <QClipboard>
 #include <QColorDialog>
 #include <QCursor>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QDynamicPropertyChangeEvent>
 #include <QFile>
@@ -68,6 +69,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QSaveFile>
@@ -1178,16 +1180,12 @@ static Optional<QString> read_quickmarks(QString const& path)
     return QString::fromUtf8(contents);
 }
 
-struct Quickmark {
-    QString name;
-    QString address;
-};
-
-static Optional<QMap<QString, Quickmark>> parse_quickmarks(QString const& text, qsizetype& error_line)
+static Optional<QMap<QString, QString>> parse_quickmarks(QString const& text, qsizetype& error_line, QString* normalized_text = nullptr)
 {
-    QMap<QString, Quickmark> mappings;
+    QMap<QString, QString> mappings;
     error_line = 0;
-    for (auto const& source_line : text.split(u'\n')) {
+    auto lines = text.split(u'\n');
+    for (auto& source_line : lines) {
         ++error_line;
         auto line = source_line.trimmed();
         if (line.isEmpty() || line.startsWith(u'#'))
@@ -1205,16 +1203,22 @@ static Optional<QMap<QString, Quickmark>> parse_quickmarks(QString const& text, 
             return {};
 
         auto address = entry;
-        QString name;
+        // Older files may have a label between the shortcut and the address.
         if (!URL::Parser::basic_parse(ak_string_from_qstring(entry)).has_value()) {
             qsizetype address_start = entry.size();
             while (address_start > 0 && !entry[address_start - 1].isSpace())
                 --address_start;
             address = entry.mid(address_start);
-            name = entry.left(address_start).trimmed();
+            if (address_start > 0) {
+                if (!normalized_text)
+                    return {};
+                source_line = key + u' ' + address;
+            }
         }
-        mappings.insert(key, Quickmark { name, address });
+        mappings.insert(key, address);
     }
+    if (normalized_text)
+        *normalized_text = lines.join(u'\n');
     return mappings;
 }
 
@@ -1224,12 +1228,13 @@ void Tab::show_vim_quickmarks()
     auto contents = read_quickmarks(qstring_from_ak_string(Application::the().quickmarks_path().view()));
     qsizetype error_line = 0;
     if (contents.has_value()) {
-        if (auto mappings = parse_quickmarks(*contents, error_line); mappings.has_value()) {
+        QString normalized_text;
+        if (auto mappings = parse_quickmarks(*contents, error_line, &normalized_text); mappings.has_value()) {
             for (auto it = mappings->cbegin(); it != mappings->cend(); ++it) {
-                auto title = it.key() + QStringLiteral("  ") + (it->name.isEmpty() ? it->address : it->name);
+                auto title = it.key() + QStringLiteral("  ") + it.value();
                 WebView::AutocompleteSuggestion row;
                 row.source = WebView::AutocompleteSuggestionSource::Bookmark;
-                row.text = ak_string_from_qstring(it->address);
+                row.text = ak_string_from_qstring(it.value());
                 row.title = ak_string_from_qstring(title);
                 rows.append(AK::move(row));
             }
@@ -1249,10 +1254,34 @@ void Tab::edit_vim_quickmarks()
 
     // The modal editor can run the event loop. Keep its parent window safe if a tab changes while it is open.
     QPointer<BrowserWindow> window(m_window);
+    qsizetype legacy_error_line = 0;
+    QString normalized_text;
+    if (parse_quickmarks(*contents, legacy_error_line, &normalized_text).has_value())
+        contents = AK::move(normalized_text);
+
     for (auto text = *contents; window;) {
-        bool accepted = false;
-        text = QInputDialog::getMultiLineText(window, tr("Edit quickmarks"), tr("Enter a shortcut, an optional name, and an address per line.\nExample: gm XKCD xkcd.com"), text, &accepted);
-        if (!accepted || !window)
+        auto* dialog = new QDialog(window);
+        QPointer<QDialog> dialog_guard(dialog);
+        dialog->setWindowTitle(tr("Edit quickmarks"));
+        auto* layout = new QVBoxLayout(dialog);
+        layout->addWidget(new QLabel(tr("Enter a shortcut and an address per line.\nExample: gm xkcd.com"), dialog));
+        auto* editor = new QPlainTextEdit(text, dialog);
+        editor->setTabChangesFocus(true);
+        if (!text.isEmpty() && !text.endsWith(u'\n'))
+            editor->appendPlainText(QString {});
+        editor->moveCursor(QTextCursor::End);
+        layout->addWidget(editor);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+        connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+        layout->addWidget(buttons);
+        editor->setFocus();
+        auto result = dialog->exec();
+        if (!dialog_guard)
+            return;
+        text = editor->toPlainText();
+        delete dialog;
+        if (result != QDialog::Accepted || !window)
             return;
         qsizetype error_line = 0;
         if (!parse_quickmarks(text, error_line).has_value()) {
