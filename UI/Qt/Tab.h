@@ -247,6 +247,12 @@ private:
     bool m_has_loaded_report_review_page { false };
     void show_vim_quickmarks();
     void edit_vim_quickmarks();
+    void show_vim_feedback(QLabel&, QString const&);
+    void hide_vim_feedback(QLabel&);
+    QLabel* m_vim_feedback_over_page { nullptr };
+    QLabel* m_vim_prefix_panel { nullptr };
+    QLabel* m_vim_copy_toast { nullptr };
+    QTimer* m_vim_copy_timer { nullptr };
     HyperlinkLabel* m_hover_label { nullptr };
     // The address of the hovered link, which shows over the bottom corner of the page that the pointer is not over.
     QString m_hover_text;

@@ -41,6 +41,7 @@
 #include <UI/Qt/SuggestionProvider.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
+#include <UI/Qt/VimHintBindings.h>
 
 #include <QAction>
 #include <QApplication>
@@ -248,6 +249,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
             break;
         case 'y':
             QApplication::clipboard()->setText(qstring_from_ak_string(view().url().serialize()));
+            show_vim_feedback(*m_vim_copy_toast, QStringLiteral("Page URL copied"));
+            m_vim_copy_timer->start(2000);
             break;
         case 'p': {
             auto input = ak_string_from_qstring(QApplication::clipboard()->text().trimmed());
@@ -291,6 +294,36 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_view->on_vim_navigation_activity_changed = [this](bool active) {
         m_location_edit->set_vim_navigation_active(active);
     };
+    if (Application::browser_options().vim_navigation) {
+        m_vim_prefix_panel = new QLabel(this);
+        m_vim_prefix_panel->setTextFormat(Qt::RichText);
+        m_vim_prefix_panel->hide();
+        m_vim_copy_toast = new QLabel(this);
+        m_vim_copy_toast->hide();
+        m_view->add_floating_surface(*m_vim_prefix_panel);
+        m_view->add_floating_surface(*m_vim_copy_toast);
+        m_vim_copy_timer = new QTimer(this);
+        m_vim_copy_timer->setSingleShot(true);
+        connect(m_vim_copy_timer, &QTimer::timeout, this, [this] { hide_vim_feedback(*m_vim_copy_toast); });
+
+        m_view->on_vim_hint_prefix_changed = [this](char prefix) {
+            if (!prefix) {
+                hide_vim_feedback(*m_vim_prefix_panel);
+                return;
+            }
+            hide_vim_feedback(*m_vim_copy_toast);
+            QString rows = QStringLiteral("<table cellspacing='8'>");
+            for (auto const& binding : vim_hint_bindings) {
+                if (binding.prefix != prefix)
+                    continue;
+                rows += QStringLiteral("<tr><td><b>%1%2</b></td><td>%3</td><td><code>%4</code></td></tr>")
+                            .arg(QChar::fromLatin1(binding.prefix))
+                            .arg(QChar::fromLatin1(binding.suffix))
+                            .arg(QString::fromLatin1(binding.description).toHtmlEscaped(), QString::fromLatin1(binding.command).toHtmlEscaped());
+            }
+            show_vim_feedback(*m_vim_prefix_panel, rows + QStringLiteral("</table>"));
+        };
+    }
     m_location_edit->on_edit_quickmarks = [this] { edit_vim_quickmarks(); };
     m_location_edit->on_open_quickmark = [this](String const& address) {
         if (auto url = URL::Parser::basic_parse(address); url.has_value())
@@ -1500,9 +1533,49 @@ void Tab::update_permission_prompts()
         m_permission_prompts.suspend();
 }
 
+void Tab::show_vim_feedback(QLabel& label, QString const& text)
+{
+    auto const& panel = Theme::panel();
+    label.setAttribute(Qt::WA_TransparentForMouseEvents);
+    label.setStyleSheet(qformatted("QLabel {{ background: {}; color: {}; border: 1px solid {}; border-radius: 8px; padding: 6px 10px; }}",
+        ChromeStyle::style_sheet_color(panel.surface), ChromeStyle::style_sheet_color(panel.text), ChromeStyle::style_sheet_color(panel.edge)));
+    label.setText(text);
+    label.adjustSize();
+    auto anchor = mapFromGlobal(m_location_edit->mapToGlobal(QPoint(0, m_location_edit->height())));
+    label.move(qBound(0, anchor.x(), qMax(0, width() - label.width())), qMax(0, anchor.y()) + 6);
+    if (m_hover_text_is_over_page) {
+        m_view->hide_image_over_page();
+        m_hover_text_is_over_page = false;
+    }
+    m_hover_label->hide();
+
+    // A Wayland page subsurface can cover sibling Qt widgets. Use the same
+    // native overlay path as the link hover label when the page is a subsurface.
+    auto position = label.pos() - m_view->pos();
+    if (m_view->show_image_over_page(label.grab().toImage(), position)) {
+        m_vim_feedback_over_page = &label;
+        label.hide();
+        return;
+    }
+    if (m_vim_feedback_over_page)
+        hide_vim_feedback(*m_vim_feedback_over_page);
+    label.show();
+    label.raise();
+}
+
+void Tab::hide_vim_feedback(QLabel& label)
+{
+    label.hide();
+    if (m_vim_feedback_over_page != &label)
+        return;
+    m_vim_feedback_over_page = nullptr;
+    m_view->hide_image_over_page();
+    update_hover_label();
+}
+
 void Tab::update_hover_label()
 {
-    if (m_hover_text.isEmpty())
+    if (m_vim_feedback_over_page || m_hover_text.isEmpty())
         return;
     m_hover_text_is_on_right = hover_text_belongs_on_right(m_view->mapFromGlobal(QCursor::pos()));
     auto text = QFontMetrics(m_hover_label->font()).elidedText(m_hover_text, Qt::ElideRight, width() / 2 - 10);

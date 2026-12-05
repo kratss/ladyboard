@@ -53,6 +53,7 @@
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
+#include <UI/Qt/VimHintBindings.h>
 #include <UI/Qt/WebContentView.h>
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
 #    include <UI/Qt/WaylandPageSurface.h>
@@ -902,6 +903,8 @@ void WebContentView::update_vim_navigation_activity()
 
 void WebContentView::reset_vim_prefix()
 {
+    if (is_vim_hint_prefix(m_vim_prefix_key) && on_vim_hint_prefix_changed)
+        on_vim_hint_prefix_changed(0);
     m_vim_prefix_key = 0;
     m_vim_prefix.invalidate();
 }
@@ -946,7 +949,7 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     }
 
     if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier) {
-        bool handled = m_vim_insert_mode || m_vim_prefix_key == 'F' || (m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000);
+        bool handled = m_vim_insert_mode || is_vim_hint_prefix(m_vim_prefix_key) || (m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000);
         m_vim_insert_mode = false;
         reset_vim_prefix();
         return handled;
@@ -965,23 +968,38 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     if (event.key() == Qt::Key_F && modifiers == Qt::ShiftModifier)
         key = 'F';
 
+    if (is_vim_hint_prefix(m_vim_prefix_key)) {
+        // Holding the prefix key must not dismiss its completion panel.
+        if (event.isAutoRepeat())
+            return true;
+        if (event.key() == Qt::Key_Shift || event.key() == Qt::Key_Control || event.key() == Qt::Key_Alt || event.key() == Qt::Key_Meta)
+            return false;
+    }
+
     // The hint action prefix waits for the next key or Escape, unlike the timed gg sequence.
-    char prefix = m_vim_prefix_key == 'F' || (m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000) ? m_vim_prefix_key : 0;
+    char prefix = is_vim_hint_prefix(m_vim_prefix_key) || (m_vim_prefix.isValid() && m_vim_prefix.elapsed() < 1000) ? m_vim_prefix_key : 0;
     reset_vim_prefix();
 
-    if (key == 'f' || (prefix == 'F' && (key == 'w' || key == 't' || key == 'y'))) {
+    char hint_action = key == 'f' ? 'f' : 0;
+    for (auto const& binding : vim_hint_bindings) {
+        if (binding.prefix == prefix && binding.suffix == key)
+            hint_action = binding.action;
+    }
+    if (hint_action) {
         if (!event.isAutoRepeat()) {
-            m_vim_hint_mode = key;
-            update_vim_link_hints(key);
+            m_vim_hint_mode = hint_action;
+            update_vim_link_hints(hint_action);
         }
         return true;
     }
 
     bool starts_double_key_binding = (key == 'g' || key == 'y' || key == 'p') && prefix != key;
-    if (starts_double_key_binding || key == 'F') {
+    if (starts_double_key_binding || is_vim_hint_prefix(key)) {
         if (!event.isAutoRepeat()) {
             m_vim_prefix_key = key;
             m_vim_prefix.start();
+            if (is_vim_hint_prefix(key) && on_vim_hint_prefix_changed)
+                on_vim_hint_prefix_changed(key);
         }
         return true;
     }

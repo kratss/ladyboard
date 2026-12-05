@@ -171,6 +171,7 @@ public:
 
     Function<void(char)> on_vim_browser_command;
     Function<void(bool)> on_vim_navigation_activity_changed;
+    Function<void(char)> on_vim_hint_prefix_changed;
     void reset_vim_prefix();
     void set_vim_editing_popup(QWidget*);
     void cancel_vim_link_hints();
